@@ -1,105 +1,134 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import Card from '../components/Card'
+import socket from '../socket'
+import Card   from '../components/Card'
 
-// ─── Debug switch ─────────────────────────────────────────────────────────────
-// Change this to test different perspectives without a real server.
-const DEBUG_ROLE = 'admin' // 'admin' | 'player' | 'spectator'
+const NAME_KEY = 'set_player_name'
 
-// ─── Mock data ────────────────────────────────────────────────────────────────
-const MOCK_PLAYERS = [
-  { id: 'p1', name: 'Олексій', role: 'admin',     score: 4 },
-  { id: 'p2', name: 'Марія',   role: 'player',    score: 2 },
-  { id: 'p3', name: 'Іван',    role: 'spectator', score: 0 },
-]
+// ─── Small screen components ──────────────────────────────────────────────────
 
-const MOCK_BOARD_CARDS = [
-  { id: 'c0',  shape: 'oval',     color: 'red',    shading: 'solid',   count: 1 },
-  { id: 'c1',  shape: 'oval',     color: 'green',  shading: 'striped', count: 2 },
-  { id: 'c2',  shape: 'oval',     color: 'purple', shading: 'empty',   count: 3 },
-  { id: 'c3',  shape: 'diamond',  color: 'red',    shading: 'empty',   count: 2 },
-  { id: 'c4',  shape: 'diamond',  color: 'green',  shading: 'solid',   count: 3 },
-  { id: 'c5',  shape: 'diamond',  color: 'purple', shading: 'striped', count: 1 },
-  { id: 'c6',  shape: 'squiggle', color: 'red',    shading: 'striped', count: 3 },
-  { id: 'c7',  shape: 'squiggle', color: 'green',  shading: 'empty',   count: 1 },
-  { id: 'c8',  shape: 'squiggle', color: 'purple', shading: 'solid',   count: 2 },
-  { id: 'c9',  shape: 'oval',     color: 'red',    shading: 'striped', count: 3 },
-  { id: 'c10', shape: 'diamond',  color: 'green',  shading: 'empty',   count: 1 },
-  { id: 'c11', shape: 'squiggle', color: 'purple', shading: 'striped', count: 2 },
-]
-
-// ─── Shared UI atoms ──────────────────────────────────────────────────────────
-
-const ROLE_STYLES = {
-  admin:     'bg-amber-500/20 text-amber-300 border-amber-500/30',
-  player:    'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
-  spectator: 'bg-slate-500/20 text-slate-400 border-slate-500/30',
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
+      <div className="text-center">
+        <div className="flex justify-center gap-1.5 mb-4">
+          {[0, 1, 2].map(i => (
+            <div key={i} className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce"
+              style={{ animationDelay: `${i * 150}ms` }} />
+          ))}
+        </div>
+        <p className="text-white/50 text-sm">Підключення до кімнати…</p>
+      </div>
+    </div>
+  )
 }
-const ROLE_LABELS = { admin: 'Адмін', player: 'Гравець', spectator: 'Глядач' }
+
+function ErrorScreen({ message, onBack }) {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm text-center">
+        <div className="text-5xl mb-6">😕</div>
+        <h2 className="text-2xl font-bold text-white mb-2">Помилка</h2>
+        <p className="text-white/60 mb-8">{message}</p>
+        <button onClick={onBack}
+          className="px-6 py-3 rounded-xl font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors">
+          ← Назад до меню
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function GameOverScreen({ users, onBack }) {
+  const medals = ['🥇', '🥈', '🥉']
+  const winner = users[0]
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+      <motion.div
+        initial={{ opacity: 0, y: 32 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-sm"
+      >
+        <div className="text-center mb-8">
+          <div className="text-6xl mb-3">🏆</div>
+          <h1 className="text-4xl font-black text-white">Гру завершено!</h1>
+          {winner && (
+            <p className="text-indigo-300/80 mt-2">
+              Перемагає <span className="text-white font-bold">{winner.name}</span>
+            </p>
+          )}
+        </div>
+
+        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 mb-6 flex flex-col gap-2">
+          {users.map((u, i) => (
+            <div key={u.id} className="flex items-center gap-3 py-1.5">
+              <span className="text-2xl w-8 text-center">{medals[i] ?? '  '}</span>
+              <span className="flex-1 text-white font-medium">{u.name}</span>
+              <span className="text-indigo-400 font-black text-lg">{u.score}</span>
+            </div>
+          ))}
+        </div>
+
+        <button onClick={onBack}
+          className="w-full py-4 rounded-xl font-bold text-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors">
+          На головну
+        </button>
+      </motion.div>
+    </div>
+  )
+}
+
+// ─── Lobby ────────────────────────────────────────────────────────────────────
+
+const HOW_TO_PLAY = [
+  { icon: '🃏', title: 'Мета',       text: 'Знайди 3 картки, де кожна з 4 властивостей або однакова у всіх, або різна у всіх.' },
+  { icon: '🔷', title: 'Властивості', text: 'Форма · Колір · Заповнення · Кількість' },
+  { icon: '✅', title: 'Приклад',     text: '1 червоний овал (суцільний) · 2 зелені ромби (смугасті) · 3 фіолетові squiggle (пусті)' },
+  { icon: '🖱️', title: 'Керування',  text: 'ЛКМ — вибрати картку · ПКМ — скинути вибір' },
+]
+
+const ROLE_STYLE = {
+  admin:     'bg-amber-500/20  text-amber-300  border-amber-500/30',
+  player:    'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
+  spectator: 'bg-slate-500/20  text-slate-400  border-slate-500/30',
+}
+const ROLE_LABEL = { admin: 'Адмін', player: 'Гравець', spectator: 'Глядач' }
 
 function RoleBadge({ role }) {
   return (
-    <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${ROLE_STYLES[role]}`}>
-      {ROLE_LABELS[role]}
+    <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${ROLE_STYLE[role]}`}>
+      {ROLE_LABEL[role]}
     </span>
   )
 }
 
-// ─── Lobby view ───────────────────────────────────────────────────────────────
-
-function PlayerRow({ player }) {
-  return (
-    <li className="flex items-center gap-3 py-2.5 px-3 rounded-xl bg-white/5 border border-white/10">
-      <div className="w-8 h-8 rounded-full bg-indigo-600/40 flex items-center justify-center text-white font-bold text-sm shrink-0">
-        {player.name[0]}
-      </div>
-      <span className="flex-1 text-white font-medium truncate">{player.name}</span>
-      <RoleBadge role={player.role} />
-    </li>
-  )
-}
-
-const HOW_TO_PLAY = [
-  {
-    icon: '🃏',
-    title: 'Мета',
-    text: 'Знайди 3 картки, де кожна з 4 властивостей або однакова у всіх, або різна у всіх.',
-  },
-  {
-    icon: '🔷',
-    title: 'Властивості',
-    text: 'Форма · Колір · Заповнення · Кількість',
-  },
-  {
-    icon: '✅',
-    title: 'Приклад Сету',
-    text: '1 червоний овал (суцільний) · 2 зелені ромби (смугасті) · 3 фіолетові squiggle (пусті)',
-  },
-  {
-    icon: '🖱️',
-    title: 'Керування',
-    text: 'ЛКМ — вибрати картку · ПКМ — скинути вибір',
-  },
-]
-
-function LobbyView({ roomId, players, myRole, onStartGame }) {
+function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <p className="text-indigo-300/60 text-sm uppercase tracking-widest mb-1">Кімната</p>
           <h1 className="text-4xl font-black text-white font-mono tracking-widest">{roomId}</h1>
+          <p className="text-white/30 text-xs mt-1">Поділись цим кодом з друзями</p>
         </div>
 
         <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 shadow-2xl flex flex-col gap-5">
-          {/* Players list */}
+          {/* Players */}
           <div>
             <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
               Гравці ({players.length})
             </h2>
             <ul className="flex flex-col gap-2">
-              {players.map(p => <PlayerRow key={p.id} player={p} />)}
+              {players.map(p => (
+                <li key={p.id} className="flex items-center gap-3 py-2.5 px-3 rounded-xl bg-white/5 border border-white/10">
+                  <div className="w-8 h-8 rounded-full bg-indigo-600/40 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                    {p.name[0]}
+                  </div>
+                  <span className="flex-1 text-white font-medium truncate">{p.name}</span>
+                  <RoleBadge role={p.role} />
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -107,9 +136,7 @@ function LobbyView({ roomId, players, myRole, onStartGame }) {
 
           {/* How to play */}
           <div>
-            <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
-              Як грати
-            </h2>
+            <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">Як грати</h2>
             <div className="flex flex-col gap-3">
               {HOW_TO_PLAY.map(({ icon, title, text }) => (
                 <div key={title} className="flex gap-3">
@@ -125,41 +152,41 @@ function LobbyView({ roomId, players, myRole, onStartGame }) {
 
           <div className="border-t border-white/10" />
 
-          {/* Start / waiting */}
+          {/* Action */}
           {myRole === 'admin' ? (
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
+            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
               onClick={onStartGame}
-              className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors"
-            >
+              disabled={players.filter(p => p.role !== 'spectator').length < 1}
+              className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors disabled:opacity-50">
               Почати гру
             </motion.button>
           ) : (
             <div className="text-center py-2">
               <p className="text-white/40 text-sm">
-                {myRole === 'spectator' ? 'Ви спостерігаєте за грою' : 'Очікуємо адміністратора...'}
+                {myRole === 'spectator' ? 'Ви спостерігаєте за грою' : 'Очікуємо адміністратора…'}
               </p>
               <div className="flex justify-center gap-1.5 mt-3">
                 {[0, 1, 2].map(i => (
-                  <div
-                    key={i}
-                    className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce"
-                    style={{ animationDelay: `${i * 150}ms` }}
-                  />
+                  <div key={i} className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce"
+                    style={{ animationDelay: `${i * 150}ms` }} />
                 ))}
               </div>
             </div>
           )}
+
+          <button onClick={onLeave}
+            className="text-xs text-white/30 hover:text-white/60 transition-colors text-center">
+            ← Вийти з кімнати
+          </button>
         </div>
       </div>
     </div>
   )
 }
 
-// ─── Game view ────────────────────────────────────────────────────────────────
+// ─── Game: score panel ────────────────────────────────────────────────────────
 
-function ScorePanel({ players, roomId, onLeave }) {
+function ScorePanel({ players, roomId, deckSize, onLeave }) {
   return (
     <header className="bg-slate-900/80 backdrop-blur-md border-b border-white/10 sticky top-0 z-10">
       <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
@@ -177,23 +204,34 @@ function ScorePanel({ players, roomId, onLeave }) {
           ))}
         </div>
 
-        <button
-          onClick={onLeave}
-          className="shrink-0 px-3 py-1.5 text-xs font-semibold text-white/50 hover:text-white border border-white/10 hover:border-white/30 rounded-lg transition-all"
-        >
-          Вийти
-        </button>
+        <div className="shrink-0 flex items-center gap-3">
+          {deckSize > 0 && (
+            <span className="text-white/30 text-xs hidden sm:block">
+              Колода: {deckSize}
+            </span>
+          )}
+          <button onClick={onLeave}
+            className="px-3 py-1.5 text-xs font-semibold text-white/50 hover:text-white border border-white/10 hover:border-white/30 rounded-lg transition-all">
+            Вийти
+          </button>
+        </div>
       </div>
     </header>
   )
 }
 
-function GameView({ roomId, players, boardCards, selectedCards, setResult, myRole, onCardClick, onLeave, onClearSelection }) {
-  const isInteractive = myRole !== 'spectator' && selectedCards.length < 3
+// ─── Game: board ──────────────────────────────────────────────────────────────
+
+function GameView({
+  roomId, players, boardCards, deckSize,
+  selectedCards, setResult, lastSetBy,
+  myRole, onCardClick, onLeave, onClearSelection,
+}) {
+  const isInteractive = myRole !== 'spectator' && !setResult && selectedCards.length < 3
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      <ScorePanel players={players} roomId={roomId} onLeave={onLeave} />
+      <ScorePanel players={players} roomId={roomId} deckSize={deckSize} onLeave={onLeave} />
 
       <main
         className="max-w-5xl mx-auto px-4 py-6 relative"
@@ -205,54 +243,41 @@ function GameView({ roomId, players, boardCards, selectedCards, setResult, myRol
           </p>
         )}
 
-        {/* "SET!" success popup */}
+        {/* Result popup */}
         <AnimatePresence>
           {setResult === 'correct' && (
-            <motion.div
-              key="set-popup"
+            <motion.div key="ok"
               initial={{ opacity: 0, y: 16, scale: 0.8 }}
               animate={{ opacity: 1, y: 0,  scale: 1   }}
               exit={{    opacity: 0, y: -16, scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 400, damping: 22 }}
               className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
                          bg-green-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-green-500/40 flex items-center gap-2"
+                         shadow-xl shadow-green-500/40 whitespace-nowrap"
             >
-              <span>SET!</span>
-              <span className="text-lg">🎉</span>
+              {lastSetBy ? `${lastSetBy.playerName} знайшов(ла) Сет!` : 'SET!'} 🎉
             </motion.div>
           )}
           {setResult === 'incorrect' && (
-            <motion.div
-              key="wrong-popup"
+            <motion.div key="no"
               initial={{ opacity: 0, y: 16, scale: 0.8 }}
               animate={{ opacity: 1, y: 0,  scale: 1   }}
               exit={{    opacity: 0, y: -16, scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 400, damping: 22 }}
               className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
                          bg-red-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-red-500/40 flex items-center gap-2"
+                         shadow-xl shadow-red-500/40"
             >
-              <span>Не Сет</span>
-              <span className="text-lg">❌</span>
+              Не Сет ❌
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/*
-          No transformStyle:preserve-3d on children — it breaks SVG clipPath rendering
-          inside composited 3D layers, causing stripe artifacts on scale.
-          Scale is handled here via Framer Motion animate, not CSS scale classes.
-        */}
-        <motion.div
-          layout
-          className="grid grid-cols-3 sm:grid-cols-4 gap-3"
-          style={{ perspective: '1200px' }}
-        >
-          {/* popLayout removes exiting cards from grid flow immediately, so the
-              grid never has more than boardCards.length items at once. Without
-              this, the 220ms exit animation would keep 3 ghost cards in the DOM,
-              creating a 15-item grid with a broken, stretched incomplete last row. */}
+        {/* Card grid */}
+        <motion.div layout className="grid grid-cols-3 sm:grid-cols-4 gap-3"
+          style={{ perspective: '1200px' }}>
+          {/* popLayout removes exiting cards from the grid flow immediately,
+              keeping the row count stable while exit animations play. */}
           <AnimatePresence mode="popLayout">
             {boardCards.map((card, i) => {
               const isSelected  = selectedCards.includes(card.id)
@@ -265,20 +290,15 @@ function GameView({ roomId, players, boardCards, selectedCards, setResult, myRol
                   layout
                   initial={{ opacity: 0, rotateX: -80, scale: 0.82, y: 16 }}
                   animate={{
-                    opacity:  1,
-                    rotateX:  0,
-                    y:        0,
-                    scale:    isCorrect ? 1.1 : isSelected ? 1.06 : 1,
-                    // GPU-composited green glow — no 3D context needed
-                    filter:   isCorrect
+                    opacity: 1, rotateX: 0, y: 0,
+                    scale:   isCorrect ? 1.1 : isSelected ? 1.06 : 1,
+                    filter:  isCorrect
                       ? 'drop-shadow(0 0 12px rgb(74 222 128 / 0.9))'
                       : 'drop-shadow(0 0 0px transparent)',
-                    // Shake keyframes for wrong set
-                    x:        isIncorrect ? [0, -9, 9, -6, 6, -3, 3, 0] : 0,
+                    x: isIncorrect ? [0, -9, 9, -6, 6, -3, 3, 0] : 0,
                   }}
                   exit={{ opacity: 0, scale: 0.6, y: -18, transition: { duration: 0.22 } }}
                   transition={{
-                    // Entrance stagger only — scale/filter react immediately
                     rotateX: { type: 'spring', stiffness: 310, damping: 24, delay: i * 0.04 },
                     y:       { type: 'spring', stiffness: 310, damping: 24, delay: i * 0.04 },
                     opacity: { duration: 0.25, delay: i * 0.04 },
@@ -299,36 +319,17 @@ function GameView({ roomId, players, boardCards, selectedCards, setResult, myRol
           </AnimatePresence>
         </motion.div>
 
+        {/* Selection hint */}
         <p className="mt-5 text-center text-sm text-white/40 h-5">
-          {myRole === 'spectator'
-            ? null
-            : setResult === 'correct'
-            ? null
-            : selectedCards.length === 3
-            ? 'Перевіряємо сет…'
-            : selectedCards.length > 0
-            ? `Вибрано: ${selectedCards.length} / 3  ·  ПКМ — скинути`
+          {myRole === 'spectator' ? null
+            : setResult === 'correct' ? null
+            : selectedCards.length === 3 ? 'Перевіряємо сет…'
+            : selectedCards.length > 0  ? `Вибрано: ${selectedCards.length} / 3  ·  ПКМ — скинути`
             : 'Натисни на картку, щоб вибрати  ·  потрібно 3'}
         </p>
       </main>
     </div>
   )
-}
-
-// Generates replacement cards after a set is found (mock only)
-let _nextId = 100
-function generateNewCards(n) {
-  const shapes   = ['oval', 'diamond', 'squiggle']
-  const colors   = ['red', 'green', 'purple']
-  const shadings = ['solid', 'striped', 'empty']
-  const counts   = [1, 2, 3]
-  return Array.from({ length: n }, () => ({
-    id:      `card-new-${_nextId++}`,
-    shape:   shapes[Math.floor(Math.random() * 3)],
-    color:   colors[Math.floor(Math.random() * 3)],
-    shading: shadings[Math.floor(Math.random() * 3)],
-    count:   counts[Math.floor(Math.random() * 3)],
-  }))
 }
 
 // ─── Root component ───────────────────────────────────────────────────────────
@@ -337,118 +338,142 @@ export default function GameRoom() {
   const { roomId } = useParams()
   const navigate   = useNavigate()
 
-  const [roomStatus,    setRoomStatus]    = useState('waiting') // 'waiting' | 'playing'
-  const [myRole,        setMyRole]        = useState(DEBUG_ROLE)
-  const [players,       setPlayers]       = useState(MOCK_PLAYERS)
-  const [boardCards,    setBoardCards]    = useState(MOCK_BOARD_CARDS)
+  const [status,       setStatus]       = useState('loading') // loading|waiting|playing|finished|error
+  const [myRole,       setMyRole]       = useState(null)
+  const [players,      setPlayers]      = useState([])
+  const [boardCards,   setBoardCards]   = useState([])
+  const [deckSize,     setDeckSize]     = useState(0)
   const [selectedCards, setSelectedCards] = useState([])
-  const [setResult,     setSetResult]     = useState(null) // null | 'correct' | 'incorrect'
+  const [setResult,    setSetResult]    = useState(null)      // null|'correct'|'incorrect'
+  const [lastSetBy,    setLastSetBy]    = useState(null)
+  const [finalUsers,   setFinalUsers]   = useState([])
+  const [errorMsg,     setErrorMsg]     = useState(null)
+
+  const checkingRef  = useRef(false)
+  const playerName   = localStorage.getItem(NAME_KEY) ?? ''
 
   useEffect(() => {
-    // TODO: const socket = io(SERVER_URL)
-    // TODO: socket.emit('join_room', { roomId })
+    if (!playerName) {
+      navigate('/', { replace: true })
+      return
+    }
 
-    // TODO: socket.on('room_state', ({ status, players, myRole }) => {
-    //   setRoomStatus(status)
-    //   setPlayers(players)
-    //   setMyRole(myRole)
-    // })
+    function applyRoom(room) {
+      setStatus(room.status)
+      setPlayers(room.users)
+      setBoardCards(room.board ?? [])
+      setDeckSize(room.deckSize ?? 0)
+    }
 
-    // TODO: socket.on('game_started', () => {
-    //   setRoomStatus('playing')
-    // })
+    function onRoomJoined({ role, room }) {
+      setMyRole(role)
+      applyRoom(room)
+    }
+    function onRoomUpdated({ users }) {
+      setPlayers(users)
+    }
+    function onGameStarted({ room }) {
+      // Refresh own role in case spectator joined before start and is now watching
+      const self = room.users.find(u => u.id === socket.id)
+      if (self) setMyRole(self.role)
+      applyRoom(room)
+    }
+    function onBoardUpdated({ board, users, deckSize: ds, lastSet }) {
+      setBoardCards(board)
+      setPlayers(users)
+      setDeckSize(ds)
+      setLastSetBy(lastSet ?? null)
+      setSetResult('correct')
+      checkingRef.current = false
+      setTimeout(() => {
+        setSelectedCards([])
+        setSetResult(null)
+        setLastSetBy(null)
+      }, 900)
+    }
+    function onSetInvalid() {
+      setSetResult('incorrect')
+      checkingRef.current = false
+      setTimeout(() => {
+        setSelectedCards([])
+        setSetResult(null)
+      }, 700)
+    }
+    function onGameOver({ users }) {
+      setFinalUsers(users)
+      setStatus('finished')
+    }
+    function onError({ message }) {
+      setErrorMsg(message)
+      setStatus('error')
+    }
 
-    // TODO: socket.on('board_updated', ({ cards }) => {
-    //   setBoardCards(cards)   ← Framer Motion will animate card positions automatically
-    //   setSelectedCards([])
-    // })
+    socket.on('room_joined',  onRoomJoined)
+    socket.on('room_updated', onRoomUpdated)
+    socket.on('game_started', onGameStarted)
+    socket.on('board_updated', onBoardUpdated)
+    socket.on('set_invalid',  onSetInvalid)
+    socket.on('game_over',    onGameOver)
+    socket.on('error',        onError)
 
-    // TODO: socket.on('player_scored', ({ players }) => {
-    //   setPlayers(players)
-    // })
-
-    // TODO: socket.on('set_invalid', () => {
-    //   setSelectedCards([])  ← shake feedback could be added here
-    // })
+    socket.emit('join_room', { roomId, playerName })
 
     return () => {
-      // TODO: socket.emit('leave_room', { roomId })
-      // TODO: socket.disconnect()
+      socket.off('room_joined',  onRoomJoined)
+      socket.off('room_updated', onRoomUpdated)
+      socket.off('game_started', onGameStarted)
+      socket.off('board_updated', onBoardUpdated)
+      socket.off('set_invalid',  onSetInvalid)
+      socket.off('game_over',    onGameOver)
+      socket.off('error',        onError)
+      socket.emit('leave_room')
     }
-  }, [roomId])
+  }, [roomId, playerName, navigate])
 
-  // ─── Socket emit stubs ────────────────────────────────────────────────────────
-
-  const emitStartGame = useCallback(() => {
-    // TODO: socket.emit('start_game', { roomId })
-    setRoomStatus('playing')
-  }, [roomId])
-
-  // Prevents double-fire from React StrictMode (which calls state updaters twice)
-  // and any accidental rapid re-invocation while the mock timeout is in-flight.
-  const checkingRef = useRef(false)
-
-  const emitCheckSet = useCallback((cardIds) => {
-    if (checkingRef.current) return
-    checkingRef.current = true
-
-    // TODO: socket.emit('check_set', { roomId, cardIds })
-
-    // Mock: always treat as correct and replace the 3 cards
-    setSetResult('correct')
-    setTimeout(() => {
-      // TODO: socket.on('board_updated', ({ cards }) => { setBoardCards(cards); setSelectedCards([]) })
-      setBoardCards(prev => [
-        ...prev.filter(c => !cardIds.includes(c.id)),
-        ...generateNewCards(3),
-      ])
-      setSelectedCards([])
-      setSetResult(null)
-      checkingRef.current = false
-    }, 800)
-
-    // TODO: socket.on('set_incorrect', () => {
-    //   setSetResult('incorrect')
-    //   setTimeout(() => { setSelectedCards([]); setSetResult(null); checkingRef.current = false }, 700)
-    // })
-  }, [roomId])
-
-  const emitLeave = useCallback(() => {
-    // TODO: socket.emit('leave_room', { roomId })
-    navigate('/')
-  }, [roomId, navigate])
-
-  const handleClearSelection = useCallback(() => {
-    if (myRole === 'spectator' || selectedCards.length === 0) return
-    setSelectedCards([])
-  }, [myRole, selectedCards.length])
-
-  // ─── Card selection ───────────────────────────────────────────────────────────
+  const handleStartGame = useCallback(() => {
+    socket.emit('start_game')
+  }, [])
 
   const handleCardClick = useCallback((cardId) => {
-    if (myRole === 'spectator') return
-    if (selectedCards.length >= 3) return
+    if (myRole === 'spectator' || setResult || selectedCards.length >= 3) return
 
-    // Compute next selection synchronously so emitCheckSet is called as a plain
-    // side-effect (not inside a state updater). React StrictMode calls state
-    // updaters twice; calling emitCheckSet inside one would double-add cards.
     const next = selectedCards.includes(cardId)
       ? selectedCards.filter(id => id !== cardId)
       : [...selectedCards, cardId]
 
     setSelectedCards(next)
-    if (next.length === 3) emitCheckSet(next)
-  }, [myRole, selectedCards, emitCheckSet])
 
-  // ─── Render ───────────────────────────────────────────────────────────────────
+    if (next.length === 3) {
+      if (checkingRef.current) return
+      checkingRef.current = true
+      socket.emit('check_set', { cardIds: next })
+    }
+  }, [myRole, setResult, selectedCards])
 
-  if (roomStatus === 'waiting') {
+  const handleClearSelection = useCallback(() => {
+    if (setResult || selectedCards.length === 0) return
+    setSelectedCards([])
+  }, [setResult, selectedCards.length])
+
+  const handleLeave = useCallback(() => {
+    socket.emit('leave_room')
+    navigate('/')
+  }, [navigate])
+
+  // ─── Render ────────────────────────────────────────────────────────────────
+
+  if (status === 'loading')   return <LoadingScreen />
+  if (status === 'error')     return <ErrorScreen message={errorMsg} onBack={() => navigate('/')} />
+  if (status === 'finished')  return <GameOverScreen users={finalUsers} onBack={() => navigate('/')} />
+
+  if (status === 'waiting') {
     return (
       <LobbyView
         roomId={roomId}
         players={players}
         myRole={myRole}
-        onStartGame={emitStartGame}
+        onStartGame={handleStartGame}
+        onLeave={handleLeave}
       />
     )
   }
@@ -458,11 +483,13 @@ export default function GameRoom() {
       roomId={roomId}
       players={players}
       boardCards={boardCards}
+      deckSize={deckSize}
       selectedCards={selectedCards}
       setResult={setResult}
+      lastSetBy={lastSetBy}
       myRole={myRole}
       onCardClick={handleCardClick}
-      onLeave={emitLeave}
+      onLeave={handleLeave}
       onClearSelection={handleClearSelection}
     />
   )

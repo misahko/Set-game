@@ -1,25 +1,10 @@
-import { useNavigate } from 'react-router-dom'
-
-function generateRoomId() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  return Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-}
-
-export default function CreateRoomSection({ disabled }) {
-  const navigate = useNavigate()
-
-  function handleCreate() {
-    const roomId = generateRoomId()
-    // TODO: socket.emit('create_room', { roomId, playerName }) — повідомити сервер про створення кімнати
-    navigate(`/room/${roomId}`)
-  }
-
+export default function CreateRoomSection({ disabled, loading, onCreate }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold text-white/90">Нова гра</h2>
       <button
-        onClick={handleCreate}
-        disabled={disabled}
+        onClick={onCreate}
+        disabled={disabled || loading}
         className="
           w-full py-4 px-6 rounded-xl font-bold text-lg tracking-wide
           bg-gradient-to-r from-indigo-500 to-violet-500
@@ -29,7 +14,7 @@ export default function CreateRoomSection({ disabled }) {
           active:scale-[0.98] transition-all duration-200
         "
       >
-        Створити кімнату
+        {loading ? 'Створення…' : 'Створити кімнату'}
       </button>
     </div>
   )

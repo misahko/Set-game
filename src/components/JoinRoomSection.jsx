@@ -1,19 +1,11 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 
-export default function JoinRoomSection({ disabled }) {
+export default function JoinRoomSection({ disabled, loading, onJoin }) {
   const [roomCode, setRoomCode] = useState('')
-  const navigate = useNavigate()
 
   function handleJoin() {
     const id = roomCode.trim().toUpperCase()
-    if (!id) return
-    // TODO: socket.emit('join_room', { roomId: id, playerName }) — підключитись до існуючої кімнати
-    navigate(`/room/${id}`)
-  }
-
-  function handleKeyDown(e) {
-    if (e.key === 'Enter') handleJoin()
+    if (id.length === 5) onJoin(id)
   }
 
   return (
@@ -23,11 +15,11 @@ export default function JoinRoomSection({ disabled }) {
         <input
           type="text"
           value={roomCode}
-          onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-          onKeyDown={handleKeyDown}
-          placeholder="Код кімнати (напр. A7B9K)"
+          onChange={e => setRoomCode(e.target.value.toUpperCase())}
+          onKeyDown={e => e.key === 'Enter' && handleJoin()}
+          placeholder="Код кімнати (5 символів)"
           maxLength={5}
-          disabled={disabled}
+          disabled={disabled || loading}
           className="
             flex-1 px-4 py-3 rounded-xl
             bg-white/10 border border-white/20
@@ -39,7 +31,7 @@ export default function JoinRoomSection({ disabled }) {
         />
         <button
           onClick={handleJoin}
-          disabled={disabled || !roomCode.trim()}
+          disabled={disabled || loading || roomCode.trim().length !== 5}
           className="
             px-5 py-3 rounded-xl font-semibold
             bg-violet-600 hover:bg-violet-500 text-white
@@ -48,7 +40,7 @@ export default function JoinRoomSection({ disabled }) {
             active:scale-[0.97] transition-all duration-200
           "
         >
-          Увійти
+          {loading ? '…' : 'Увійти'}
         </button>
       </div>
     </div>

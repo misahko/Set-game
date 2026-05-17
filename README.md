@@ -1,16 +1,64 @@
-# React + Vite
+# SET — Multiplayer Card Game
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Real-time multiplayer implementation of the SET card game, built with React + Vite (frontend) and Node.js + Socket.io (backend).
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+# Install frontend dependencies
+bun install
 
-## React Compiler
+# Install server dependencies
+cd server && npm install && cd ..
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+# Start the dev server (frontend, port 5173)
+bun dev
 
-## Expanding the ESLint configuration
+# Start the backend server (port 3001) — in a separate terminal
+node server/server.js
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The Vite dev server proxies `/socket.io` requests to `localhost:3001`, so both run independently during development.
+
+## Production deployment
+
+```bash
+# 1. Install all dependencies
+bun install
+cd server && npm install && cd ..
+
+# 2. Build the frontend
+bun run build          # outputs to dist/
+
+# 3. Start the server (serves frontend + handles sockets on a single port)
+NODE_ENV=production PORT=3001 node server/server.js
+```
+
+Open `http://your-server:3001` — Express serves the built frontend and Socket.io handles the game.
+
+### Environment variables (server)
+
+| Variable     | Default                    | Description                          |
+|--------------|----------------------------|--------------------------------------|
+| `PORT`       | `3001`                     | Port the server listens on           |
+| `NODE_ENV`   | *(unset = development)*    | Set to `production` to serve static files |
+| `CLIENT_URL` | `http://localhost:5173`    | Allowed CORS origin in dev mode only |
+
+### Reverse proxy (nginx example)
+
+```nginx
+location / {
+    proxy_pass         http://localhost:3001;
+    proxy_http_version 1.1;
+    proxy_set_header   Upgrade $http_upgrade;
+    proxy_set_header   Connection "upgrade";
+    proxy_set_header   Host $host;
+}
+```
+
+The `Upgrade` / `Connection` headers are required for Socket.io's WebSocket transport.
+
+## Tech stack
+
+- **Frontend**: React 19, Vite 8, React Router v6, Tailwind CSS v4, Framer Motion v12, Socket.io-client
+- **Backend**: Node.js ≥18, Express 4, Socket.io 4 — in-memory room store, no database required
