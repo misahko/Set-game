@@ -224,16 +224,18 @@ function ScorePanel({ players, roomId, deckSize, timeLeft, onLeave }) {
         </div>
 
         <div className="shrink-0 flex items-center gap-3">
-          {timerStr && (
-            <span className={`font-mono text-xs tabular-nums transition-colors ${urgent ? 'text-orange-400 font-bold' : 'text-white/40'}`}>
-              ⏱ {timerStr}
-            </span>
-          )}
-          {deckSize > 0 && (
-            <span className="text-white/30 text-xs hidden sm:block">
-              Колода: {deckSize}
-            </span>
-          )}
+          <div className="hidden sm:flex items-center gap-3">
+            {timerStr && (
+              <span className={`font-mono text-sm tabular-nums transition-colors ${urgent ? 'text-orange-400 font-bold' : 'text-white/50'}`}>
+                ⏱ {timerStr}
+              </span>
+            )}
+            {deckSize > 0 && (
+              <span className="text-white/50 text-sm">
+                Колода: {deckSize}
+              </span>
+            )}
+          </div>
           <button onClick={onLeave}
             className="px-3 py-1.5 text-xs font-semibold text-white/50 hover:text-white border border-white/10 hover:border-white/30 rounded-lg transition-all">
             Вийти
