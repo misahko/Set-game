@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import socket          from '../socket'
+import { getPlayerId }  from '../utils/playerId'
 import PlayerNameInput  from '../components/PlayerNameInput'
 import CreateRoomSection from '../components/CreateRoomSection'
 import JoinRoomSection   from '../components/JoinRoomSection'
@@ -55,13 +56,13 @@ export default function MainMenu() {
   function handleCreate() {
     setError(null)
     setLoading(true)
-    socket.emit('create_room', { playerName: playerName.trim() })
+    socket.emit('create_room', { playerName: playerName.trim(), playerId: getPlayerId() })
   }
 
   function handleJoin(roomId) {
     setError(null)
     setLoading(true)
-    socket.emit('join_room', { roomId, playerName: playerName.trim() })
+    socket.emit('join_room', { roomId, playerName: playerName.trim(), playerId: getPlayerId() })
   }
 
   return (

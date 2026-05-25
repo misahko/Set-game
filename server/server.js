@@ -47,10 +47,13 @@ if (isProd) {
 //   lastActivity: number          — Date.now() timestamp for stale cleanup
 // }
 //
-// User shape: { id, name, role: 'admin'|'player'|'spectator', score }
+// User shape: { id, playerId, name, role: 'admin'|'player'|'spectator', score, online: boolean }
 // Card shape: { id, shape, color, shading, count }
 
 const rooms = new Map()
+
+// playerId → reconnect timer handle (60-second window to rejoin after disconnect)
+const reconnectTimers = new Map()
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
@@ -135,9 +138,9 @@ function startRoundTimer(room) {
 io.on('connection', (socket) => {
 
   // ── create_room ─────────────────────────────────────────────────────────────
-  // Payload: { playerName: string }
+  // Payload: { playerName: string, playerId?: string }
   // Creates a new room, emits 'room_joined' back to caller.
-  socket.on('create_room', ({ playerName } = {}) => {
+  socket.on('create_room', ({ playerName, playerId } = {}) => {
     const name = playerName?.trim()
     if (!name) return socket.emit('error', { message: 'Вкажи своє ім\'я.' })
 
@@ -146,7 +149,7 @@ io.on('connection', (socket) => {
       id:           roomId,
       status:       'waiting',
       adminId:      socket.id,
-      users:        [{ id: socket.id, name, role: 'admin', score: 0 }],
+      users:        [{ id: socket.id, playerId: playerId || socket.id, name, role: 'admin', score: 0, online: true }],
       deck:         [],
       board:        [],
       lastActivity: Date.now(),
@@ -160,10 +163,10 @@ io.on('connection', (socket) => {
   })
 
   // ── join_room ────────────────────────────────────────────────────────────────
-  // Payload: { roomId: string, playerName: string }
+  // Payload: { roomId: string, playerName: string, playerId?: string }
   // Assigns role based on current room state, emits 'room_joined' to caller
   // and 'room_updated' to everyone else in the room.
-  socket.on('join_room', ({ roomId, playerName } = {}) => {
+  socket.on('join_room', ({ roomId, playerName, playerId } = {}) => {
     const name = playerName?.trim()
     if (!name) return socket.emit('error', { message: 'Вкажи своє ім\'я.' })
 
@@ -171,19 +174,39 @@ io.on('connection', (socket) => {
     const room = rooms.get(rid)
     if (!room) return socket.emit('error', { message: `Кімнату "${rid}" не знайдено.` })
 
-    // Reconnect: socket already registered (e.g. page refresh)
-    const existing = room.users.find(u => u.id === socket.id)
-    if (existing) {
+    // Reconnect by playerId: restore the user's session
+    const returning = playerId && room.users.find(u => u.playerId === playerId)
+    if (returning) {
+      // Cancel the pending eviction timer
+      const timer = reconnectTimers.get(playerId)
+      clearTimeout(timer)
+      reconnectTimers.delete(playerId)
+
+      // Update blockedPlayerIds and adminId to the new socket.id
+      if (room.blockedPlayerIds) {
+        const idx = room.blockedPlayerIds.indexOf(returning.id)
+        if (idx !== -1) room.blockedPlayerIds[idx] = socket.id
+      }
+      if (room.adminId === returning.id) room.adminId = socket.id
+
+      returning.id     = socket.id
+      returning.online = true
+      room.lastActivity = Date.now()
+
       socket.join(rid)
       socket.data.roomId = rid
-      return socket.emit('room_joined', { role: existing.role, room: roomSnapshot(room) })
+
+      socket.emit('room_joined', { role: returning.role, room: roomSnapshot(room) })
+      socket.to(rid).emit('room_updated', { users: room.users })
+      console.log(`[${rid}] "${returning.name}" reconnected`)
+      return
     }
 
     // Spectator if game already started OR active player slots are full (max 4)
     const activePlayers = room.users.filter(u => u.role !== 'spectator').length
     const role = (room.status !== 'waiting' || activePlayers >= 4) ? 'spectator' : 'player'
 
-    room.users.push({ id: socket.id, name, role, score: 0 })
+    room.users.push({ id: socket.id, playerId: playerId || socket.id, name, role, score: 0, online: true })
     room.lastActivity = Date.now()
     socket.join(rid)
     socket.data.roomId = rid
@@ -218,7 +241,7 @@ io.on('connection', (socket) => {
     if (room.adminId !== socket.id)       return
     if (room.status  !== 'waiting')       return
 
-    const activePlayers = room.users.filter(u => u.role !== 'spectator').length
+    const activePlayers = room.users.filter(u => u.role !== 'spectator' && u.online !== false).length
     if (activePlayers < 2)                return
 
     const deck   = generateDeck()
@@ -259,7 +282,7 @@ io.on('connection', (socket) => {
       room.blockedPlayerIds.push(socket.id)
       socket.emit('set_blocked', { round: room.round })
 
-      const activePlayers = room.users.filter(u => u.role !== 'spectator')
+      const activePlayers = room.users.filter(u => u.role !== 'spectator' && u.online !== false)
       const allBlocked = activePlayers.every(u => room.blockedPlayerIds.includes(u.id))
 
       if (allBlocked) {
@@ -318,15 +341,55 @@ io.on('connection', (socket) => {
   // ── leave_room (explicit navigation) ────────────────────────────────────────
   socket.on('leave_room', () => handleLeave(socket))
 
-  // ── disconnect ───────────────────────────────────────────────────────────────
-  socket.on('disconnect', () => handleLeave(socket))
+  // ── disconnect (browser close / network drop) ────────────────────────────────
+  // Mark the player as offline and give them 60 seconds to reconnect.
+  // If they don't reconnect, evict them via evictUser().
+  socket.on('disconnect', () => {
+    const roomId = socket.data.roomId
+    if (!roomId) return
+    const room = rooms.get(roomId)
+    if (!room) return
+
+    const user = room.users.find(u => u.id === socket.id)
+    if (!user) return
+
+    delete socket.data.roomId
+    socket.leave(roomId)
+
+    user.online = false
+    room.lastActivity = Date.now()
+
+    // Reassign admin immediately so others can still control the room
+    if (room.adminId === socket.id) {
+      const next = room.users.find(u => u.id !== socket.id && u.role !== 'spectator') ??
+                   room.users.find(u => u.id !== socket.id)
+      if (next) {
+        next.role    = 'admin'
+        room.adminId = next.id
+        console.log(`[${roomId}] admin → "${next.name}" (${user.name} disconnected)`)
+      }
+    }
+
+    io.to(roomId).emit('room_updated', { users: room.users })
+    console.log(`[${roomId}] "${user.name}" disconnected — 60 s reconnect window`)
+
+    if (user.playerId) {
+      reconnectTimers.set(user.playerId, setTimeout(() => {
+        reconnectTimers.delete(user.playerId)
+        evictUser(room, user)
+      }, 60_000))
+    } else {
+      // No persistent ID — evict immediately (legacy behaviour)
+      evictUser(room, user)
+    }
+  })
 })
 
-// ── Shared leave logic ────────────────────────────────────────────────────────
+// ── Explicit leave (player clicks "Вийти") ────────────────────────────────────
 
 function handleLeave(socket) {
   const roomId = socket.data.roomId
-  if (!roomId) return                          // not in any room
+  if (!roomId) return
 
   const room = rooms.get(roomId)
   if (!room) return
@@ -334,17 +397,32 @@ function handleLeave(socket) {
   delete socket.data.roomId
   socket.leave(roomId)
 
-  const leavingUser = room.users.find(u => u.id === socket.id)
-  room.users             = room.users.filter(u => u.id !== socket.id)
-  room.blockedPlayerIds  = (room.blockedPlayerIds ?? []).filter(id => id !== socket.id)
+  const user = room.users.find(u => u.id === socket.id)
+  if (!user) return
 
-  console.log(`[${roomId}] "${leavingUser?.name}" left — ${room.users.length} remaining`)
+  // Cancel any pending reconnect timer for this player
+  if (user.playerId) {
+    clearTimeout(reconnectTimers.get(user.playerId))
+    reconnectTimers.delete(user.playerId)
+  }
 
-  // Delete the room when it becomes empty (critical for memory safety)
+  evictUser(room, user)
+}
+
+// ── Shared eviction logic ─────────────────────────────────────────────────────
+// Called either immediately (explicit leave) or after the 60-second timer.
+
+function evictUser(room, user) {
+  room.users            = room.users.filter(u => u !== user)
+  room.blockedPlayerIds = (room.blockedPlayerIds ?? []).filter(id => id !== user.id)
+
+  console.log(`[${room.id}] "${user.name}" evicted — ${room.users.length} remaining`)
+
+  // Delete the room when it becomes empty
   if (room.users.length === 0) {
     clearTimeout(room.roundTimer)
-    rooms.delete(roomId)
-    console.log(`[${roomId}] deleted — empty`)
+    rooms.delete(room.id)
+    console.log(`[${room.id}] deleted — empty`)
     return
   }
 
@@ -354,24 +432,25 @@ function handleLeave(socket) {
     if (activePlayers.length < 2) {
       room.status = 'finished'
       clearTimeout(room.roundTimer)
-      io.to(roomId).emit('game_over', {
+      io.to(room.id).emit('game_over', {
         users: [...room.users].sort((a, b) => b.score - a.score),
       })
-      console.log(`[${roomId}] game over — only ${activePlayers.length} active player(s) left`)
+      console.log(`[${room.id}] game over — only ${activePlayers.length} active player(s) left`)
       return
     }
   }
 
-  // Re-assign admin if the admin left
-  if (room.adminId === socket.id) {
-    // Prefer an active player; fall back to anyone
-    const next = room.users.find(u => u.role === 'player') ?? room.users[0]
-    next.role    = 'admin'
-    room.adminId = next.id
-    console.log(`[${roomId}] new admin: "${next.name}"`)
+  // Re-assign admin if needed (only if not already reassigned on disconnect)
+  if (room.adminId === user.id) {
+    const next = room.users.find(u => u.role !== 'spectator') ?? room.users[0]
+    if (next) {
+      next.role    = 'admin'
+      room.adminId = next.id
+      console.log(`[${room.id}] new admin: "${next.name}"`)
+    }
   }
 
-  io.to(roomId).emit('room_updated', { users: room.users })
+  io.to(room.id).emit('room_updated', { users: room.users })
 }
 
 // ── Stale-room cleanup (belt-and-suspenders) ──────────────────────────────────
@@ -387,6 +466,12 @@ setInterval(() => {
   for (const [id, room] of rooms) {
     if (room.lastActivity < cutoff) {
       clearTimeout(room.roundTimer)
+      for (const u of room.users) {
+        if (u.playerId) {
+          clearTimeout(reconnectTimers.get(u.playerId))
+          reconnectTimers.delete(u.playerId)
+        }
+      }
       rooms.delete(id)
       removed++
     }

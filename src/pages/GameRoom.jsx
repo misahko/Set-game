@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import socket from '../socket'
 import Card   from '../components/Card'
+import { getPlayerId } from '../utils/playerId'
 
 const NAME_KEY = 'set_player_name'
 
@@ -121,12 +122,14 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
             </h2>
             <ul className="flex flex-col gap-2">
               {players.map(p => (
-                <li key={p.id} className="flex items-center gap-3 py-2.5 px-3 rounded-xl bg-white/5 border border-white/10">
+                <li key={p.id} className={`flex items-center gap-3 py-2.5 px-3 rounded-xl bg-white/5 border border-white/10 transition-opacity ${p.online === false ? 'opacity-40' : ''}`}>
                   <div className="w-8 h-8 rounded-full bg-indigo-600/40 flex items-center justify-center text-white font-bold text-sm shrink-0">
                     {p.name[0]}
                   </div>
                   <span className="flex-1 text-white font-medium truncate">{p.name}</span>
-                  <RoleBadge role={p.role} />
+                  {p.online === false
+                    ? <span className="text-xs text-white/40">відключений</span>
+                    : <RoleBadge role={p.role} />}
                 </li>
               ))}
             </ul>
@@ -199,12 +202,13 @@ function ScorePanel({ players, roomId, deckSize, onLeave }) {
 
         <div className="flex-1 flex items-center gap-4 overflow-x-auto">
           {players.map(p => (
-            <div key={p.id} className="flex items-center gap-1.5 shrink-0">
+            <div key={p.id} className={`flex items-center gap-1.5 shrink-0 transition-opacity ${p.online === false ? 'opacity-40' : ''}`}>
               <div className="w-6 h-6 rounded-full bg-indigo-600/50 flex items-center justify-center text-white text-xs font-bold">
                 {p.name[0]}
               </div>
               <span className="text-white/80 text-sm font-medium whitespace-nowrap">{p.name}</span>
               <span className="text-indigo-400 font-black text-sm">{p.score}</span>
+              {p.online === false && <span className="text-white/30 text-xs">↻</span>}
             </div>
           ))}
         </div>
@@ -520,7 +524,7 @@ export default function GameRoom() {
     socket.on('game_over',     onGameOver)
     socket.on('error',         onError)
 
-    socket.emit('join_room', { roomId, playerName })
+    socket.emit('join_room', { roomId, playerName, playerId: getPlayerId() })
 
     return () => {
       socket.off('room_joined',   onRoomJoined)
