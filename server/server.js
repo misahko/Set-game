@@ -80,8 +80,9 @@ function roomSnapshot(room) {
     users:            room.users,
     board:            room.board,
     deckSize:         room.deck.length,
-    blockedPlayerIds: room.blockedPlayerIds ?? [],
-    round:            room.round ?? 0,
+    blockedPlayerIds:  room.blockedPlayerIds ?? [],
+    round:             room.round ?? 0,
+    roundTimerEndsAt:  room.roundTimerEndsAt ?? null,
   }
 }
 
@@ -105,6 +106,7 @@ const ROUND_TIMEOUT_MS = 3 * 60 * 1000
  */
 function startRoundTimer(room) {
   clearTimeout(room.roundTimer)
+  room.roundTimerEndsAt = Date.now() + ROUND_TIMEOUT_MS
   room.roundTimer = setTimeout(() => {
     if (room.status !== 'playing') return
 
@@ -126,8 +128,9 @@ function startRoundTimer(room) {
     startRoundTimer(room)
 
     io.to(room.id).emit('cards_added', {
-      board:    room.board,
-      deckSize: room.deck.length,
+      board:            room.board,
+      deckSize:         room.deck.length,
+      roundTimerEndsAt: room.roundTimerEndsAt,
     })
     console.log(`[${room.id}] +3 cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`)
   }, ROUND_TIMEOUT_MS)
@@ -327,10 +330,11 @@ io.on('connection', (socket) => {
     startRoundTimer(room)
 
     io.to(room.id).emit('board_updated', {
-      board:    room.board,
-      users:    room.users,
-      deckSize: room.deck.length,
-      round:    room.round,
+      board:            room.board,
+      users:            room.users,
+      deckSize:         room.deck.length,
+      round:            room.round,
+      roundTimerEndsAt: room.roundTimerEndsAt,
       lastSet: {
         playerId:   socket.id,
         playerName: user.name,

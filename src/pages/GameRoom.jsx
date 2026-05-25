@@ -194,7 +194,17 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
 
 // ─── Game: score panel ────────────────────────────────────────────────────────
 
-function ScorePanel({ players, roomId, deckSize, onLeave }) {
+function formatTimeLeft(ms) {
+  const secs = Math.ceil(ms / 1000)
+  const m = Math.floor(secs / 60)
+  const s = secs % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+function ScorePanel({ players, roomId, deckSize, timeLeft, onLeave }) {
+  const urgent = timeLeft !== null && timeLeft < 30_000
+  const timerStr = timeLeft !== null ? formatTimeLeft(timeLeft) : null
+
   return (
     <header className="bg-slate-900/80 backdrop-blur-md border-b border-white/10 sticky top-0 z-10">
       <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
@@ -214,6 +224,11 @@ function ScorePanel({ players, roomId, deckSize, onLeave }) {
         </div>
 
         <div className="shrink-0 flex items-center gap-3">
+          {timerStr && (
+            <span className={`font-mono text-xs tabular-nums transition-colors ${urgent ? 'text-orange-400 font-bold' : 'text-white/40'}`}>
+              ⏱ {timerStr}
+            </span>
+          )}
           {deckSize > 0 && (
             <span className="text-white/30 text-xs hidden sm:block">
               Колода: {deckSize}
@@ -232,7 +247,7 @@ function ScorePanel({ players, roomId, deckSize, onLeave }) {
 // ─── Game: board ──────────────────────────────────────────────────────────────
 
 function GameView({
-  roomId, players, boardCards, deckSize,
+  roomId, players, boardCards, deckSize, timeLeft,
   selectedCards, setResult, lastSetBy, roundNotif,
   myRole, isBlocked, onCardClick, onSetSubmit, onLeave, onClearSelection,
 }) {
@@ -240,7 +255,7 @@ function GameView({
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      <ScorePanel players={players} roomId={roomId} deckSize={deckSize} onLeave={onLeave} />
+      <ScorePanel players={players} roomId={roomId} deckSize={deckSize} timeLeft={timeLeft} onLeave={onLeave} />
 
       <main
         className="max-w-5xl mx-auto px-4 py-6 pb-28 relative"
@@ -408,8 +423,18 @@ export default function GameRoom() {
   const [lastSetBy,     setLastSetBy]     = useState(null)
   const [finalUsers,    setFinalUsers]    = useState([])
   const [errorMsg,      setErrorMsg]      = useState(null)
-  const [isBlocked,     setIsBlocked]     = useState(false)
-  const [roundNotif,    setRoundNotif]    = useState(null)  // null|'skipped'
+  const [isBlocked,        setIsBlocked]        = useState(false)
+  const [roundNotif,       setRoundNotif]       = useState(null)  // null|'skipped'
+  const [roundTimerEndsAt, setRoundTimerEndsAt] = useState(null)
+  const [timeLeft,         setTimeLeft]         = useState(null)
+
+  useEffect(() => {
+    if (!roundTimerEndsAt) { setTimeLeft(null); return }
+    const tick = () => setTimeLeft(Math.max(0, roundTimerEndsAt - Date.now()))
+    tick()
+    const id = setInterval(tick, 500)
+    return () => clearInterval(id)
+  }, [roundTimerEndsAt])
 
   const checkingRef  = useRef(false)
   const blockTimerRef = useRef(null)
@@ -430,6 +455,7 @@ export default function GameRoom() {
       setPlayers(room.users)
       setBoardCards(room.board ?? [])
       setDeckSize(room.deckSize ?? 0)
+      if (room.roundTimerEndsAt) setRoundTimerEndsAt(room.roundTimerEndsAt)
     }
 
     function onRoomJoined({ role, room }) {
@@ -449,7 +475,7 @@ export default function GameRoom() {
       setIsBlocked(false)
       applyRoom(room)
     }
-    function onBoardUpdated({ board, users, deckSize: ds, lastSet }) {
+    function onBoardUpdated({ board, users, deckSize: ds, lastSet, roundTimerEndsAt: rte }) {
       clearTimeout(blockTimerRef.current)
       setBoardCards(board)
       setPlayers(users)
@@ -458,6 +484,7 @@ export default function GameRoom() {
       setSetResult('correct')
       setIsBlocked(false)
       setRoundNotif(null)
+      if (rte) setRoundTimerEndsAt(rte)
       checkingRef.current = false
       setTimeout(() => {
         setSelectedCards([])
@@ -483,7 +510,7 @@ export default function GameRoom() {
         setIsBlocked(true)
       }, 700)
     }
-    function onCardsAdded({ board, deckSize: ds }) {
+    function onCardsAdded({ board, deckSize: ds, roundTimerEndsAt: rte }) {
       clearTimeout(blockTimerRef.current)
       setIsBlocked(false)
       setBoardCards(board)
@@ -491,6 +518,7 @@ export default function GameRoom() {
       setSelectedCards([])
       setSetResult(null)
       setRoundNotif('cards_added')
+      if (rte) setRoundTimerEndsAt(rte)
       setTimeout(() => setRoundNotif(null), 2500)
     }
     function onRoundSkipped({ room }) {
@@ -598,6 +626,7 @@ export default function GameRoom() {
       players={players}
       boardCards={boardCards}
       deckSize={deckSize}
+      timeLeft={timeLeft}
       selectedCards={selectedCards}
       setResult={setResult}
       lastSetBy={lastSetBy}
