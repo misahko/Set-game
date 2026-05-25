@@ -350,6 +350,10 @@ export default function GameRoom() {
   const [errorMsg,     setErrorMsg]     = useState(null)
 
   const checkingRef  = useRef(false)
+  // True only after server confirms room_joined. Cleanup skips leave_room until
+  // then, which prevents React 18 StrictMode's test-unmount from evicting the user
+  // before the async join response arrives.
+  const hasJoinedRef = useRef(false)
   const playerName   = localStorage.getItem(NAME_KEY) ?? ''
 
   useEffect(() => {
@@ -366,6 +370,7 @@ export default function GameRoom() {
     }
 
     function onRoomJoined({ role, room }) {
+      hasJoinedRef.current = true
       setMyRole(role)
       applyRoom(room)
     }
@@ -426,7 +431,10 @@ export default function GameRoom() {
       socket.off('set_invalid',  onSetInvalid)
       socket.off('game_over',    onGameOver)
       socket.off('error',        onError)
-      socket.emit('leave_room')
+      if (hasJoinedRef.current) {
+        hasJoinedRef.current = false
+        socket.emit('leave_room')
+      }
     }
   }, [roomId, playerName, navigate])
 
@@ -456,6 +464,7 @@ export default function GameRoom() {
   }, [setResult, selectedCards.length])
 
   const handleLeave = useCallback(() => {
+    hasJoinedRef.current = false
     socket.emit('leave_room')
     navigate('/')
   }, [navigate])

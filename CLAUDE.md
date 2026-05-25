@@ -4,34 +4,62 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
+**Frontend** (Bun, from repo root):
 ```bash
-bun dev          # start dev server with HMR
-bun build        # production build to dist/
-bun preview      # preview production build locally
-bun lint         # run ESLint
+bun dev       # start Vite dev server (port 5173)
+bun build     # production build to dist/
+bun preview   # preview production build locally
+bun lint      # run ESLint
 ```
 
-No test framework is configured yet.
+**Backend** (Node.js, from `server/`):
+```bash
+node server.js          # start server (port 3001)
+node --watch server.js  # start with hot reload
+```
+
+No test framework is configured.
 
 ## Architecture
 
-React 19 + Vite 8 SPA. JavaScript + JSX. Routing via React Router v6 (`react-router-dom`). Styling via Tailwind CSS v4 (configured with `@tailwindcss/vite` plugin — no `tailwind.config.js` file).
+Full-stack multiplayer card game. The frontend is a React 19 + Vite SPA; the backend is a plain Node.js + Express + Socket.io server. They are separate packages — `package.json` at root (bun) and `server/package.json` (npm/node).
 
 **Routing** (`src/App.jsx`):
 - `/` → `src/pages/MainMenu.jsx`
-- `/room/:roomId` → `src/pages/RoomPage.jsx`
+- `/room/:roomId` → `src/pages/GameRoom.jsx`
 
-**MainMenu** composes four components from `src/components/`:
-- `PlayerNameInput` — gates all other actions until a name is entered
-- `CreateRoomSection` — generates a 5-char room ID (`generateRoomId`) and navigates
-- `JoinRoomSection` — manual code entry + navigate
-- `OpenRoomsList` — renders `MOCK_ROOMS` (replace with `socket.on('rooms_list', ...)`)
+> `src/pages/RoomPage.jsx` is an unused stub — `GameRoom.jsx` is the real game page.
 
-**Socket.io integration points** are marked with `// TODO: socket.emit/socket.on` comments in each component. The main hooks are in `CreateRoomSection`, `JoinRoomSection`, `OpenRoomsList` (join/create events) and `RoomPage` `useEffect` (join/leave lifecycle).
+**Socket singleton** (`src/socket.js`): a single `socket.io-client` instance created with `autoConnect: false`. `App.jsx` calls `socket.connect()` on mount. All components import this singleton directly.
+
+**Dev proxy**: Vite proxies `/socket.io` → `http://localhost:3001` (with `ws: true`), so the client connects to the Vite origin in dev — no hardcoded server URL needed. In production, Express serves `dist/` and handles socket traffic on the same port.
+
+**GameRoom state machine** (`src/pages/GameRoom.jsx`): one component handles all phases via a `status` state: `loading → waiting → playing → finished | error`. The lobby (`LobbyView`), game board (`GameView`), and result screen (`GameOverScreen`) are all sub-components in the same file.
+
+**Player name** is persisted in `localStorage` under key `set_player_name`. If absent on `/room/:roomId`, the user is redirected to `/`.
+
+**Server** (`server/server.js`):
+- All game state lives in a `rooms` Map — no database.
+- Room and user shapes are documented in comments at the top of `server.js`.
+- `server/gameLogic.js` exports pure functions: `generateDeck` (81 shuffled cards), `isSet` (validates a 3-card set), `boardHasSet` (scans all C(n,3) combos).
+- Stale rooms (no activity for 2 h) are purged every 30 minutes.
+
+**Socket event protocol** (client → server → broadcast):
+| Client emits | Server responds to caller | Server broadcasts to room |
+|---|---|---|
+| `create_room` | `room_joined` | — |
+| `join_room` | `room_joined` | `room_updated` |
+| `get_rooms` | `rooms_list` | — |
+| `start_game` | — | `game_started` |
+| `check_set` | `set_invalid` (if wrong/taken) | `board_updated` or `game_over` |
+| `leave_room` / disconnect | — | `room_updated` |
+
+**Roles**: `admin` (first player, can start game), `player` (active, max 4), `spectator` (joined after start or when full). Admin role transfers on leave.
 
 ## Tech notes
 
-- ESLint is configured for `react-hooks` and `react-refresh` rules (no TypeScript linting).
-- Vite uses `@vitejs/plugin-react` (Oxc transform, not SWC).
-- The package manager is **bun** (use `bun` not `npm`/`pnpm`/`yarn`).
-- Tailwind v4: styles go in `src/index.css` with `@import "tailwindcss"` — no config file needed.
+- Package manager at root is **bun**; server uses npm/node directly.
+- Tailwind v4: all styles in `src/index.css` via `@import "tailwindcss"` — no `tailwind.config.js`.
+- Animations use `framer-motion` (`AnimatePresence`, `motion.div`).
+- ESLint configured for `react-hooks` and `react-refresh` only (no TypeScript).
+- React StrictMode double-invoke guard: `hasJoinedRef` in `GameRoom` prevents `leave_room` from firing before `room_joined` is confirmed, avoiding spurious evictions during dev.
