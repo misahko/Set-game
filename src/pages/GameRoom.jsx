@@ -154,12 +154,17 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
 
           {/* Action */}
           {myRole === 'admin' ? (
-            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
-              onClick={onStartGame}
-              disabled={players.filter(p => p.role !== 'spectator').length < 1}
-              className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors disabled:opacity-50">
-              Почати гру
-            </motion.button>
+            <div className="flex flex-col gap-2">
+              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+                onClick={onStartGame}
+                disabled={players.filter(p => p.role !== 'spectator').length < 2}
+                className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors disabled:opacity-50">
+                Почати гру
+              </motion.button>
+              {players.filter(p => p.role !== 'spectator').length < 2 && (
+                <p className="text-center text-xs text-white/30">Потрібно мінімум 2 гравці</p>
+              )}
+            </div>
           ) : (
             <div className="text-center py-2">
               <p className="text-white/40 text-sm">
@@ -224,17 +229,17 @@ function ScorePanel({ players, roomId, deckSize, onLeave }) {
 
 function GameView({
   roomId, players, boardCards, deckSize,
-  selectedCards, setResult, lastSetBy,
-  myRole, onCardClick, onLeave, onClearSelection,
+  selectedCards, setResult, lastSetBy, roundNotif,
+  myRole, isBlocked, onCardClick, onSetSubmit, onLeave, onClearSelection,
 }) {
-  const isInteractive = myRole !== 'spectator' && !setResult && selectedCards.length < 3
+  const isInteractive = myRole !== 'spectator' && !isBlocked && !setResult
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
       <ScorePanel players={players} roomId={roomId} deckSize={deckSize} onLeave={onLeave} />
 
       <main
-        className="max-w-5xl mx-auto px-4 py-6 relative"
+        className="max-w-5xl mx-auto px-4 py-6 pb-28 relative"
         onContextMenu={e => { e.preventDefault(); onClearSelection() }}
       >
         {myRole === 'spectator' && (
@@ -269,6 +274,32 @@ function GameView({
                          shadow-xl shadow-red-500/40"
             >
               Не Сет ❌
+            </motion.div>
+          )}
+          {roundNotif === 'skipped' && (
+            <motion.div key="skipped"
+              initial={{ opacity: 0, y: 16, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0,  scale: 1   }}
+              exit={{    opacity: 0, y: -16, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
+                         bg-amber-500 text-white font-black text-base px-6 py-2 rounded-full
+                         shadow-xl shadow-amber-500/40 whitespace-nowrap"
+            >
+              Ніхто не вгадав — новий раунд 🔄
+            </motion.div>
+          )}
+          {roundNotif === 'cards_added' && (
+            <motion.div key="cards_added"
+              initial={{ opacity: 0, y: 16, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0,  scale: 1   }}
+              exit={{    opacity: 0, y: -16, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
+                         bg-sky-500 text-white font-black text-base px-6 py-2 rounded-full
+                         shadow-xl shadow-sky-500/40 whitespace-nowrap"
+            >
+              3 хвилини — додано 3 карти ⏱️
             </motion.div>
           )}
         </AnimatePresence>
@@ -319,15 +350,40 @@ function GameView({
           </AnimatePresence>
         </motion.div>
 
-        {/* Selection hint */}
-        <p className="mt-5 text-center text-sm text-white/40 h-5">
-          {myRole === 'spectator' ? null
-            : setResult === 'correct' ? null
-            : selectedCards.length === 3 ? 'Перевіряємо сет…'
-            : selectedCards.length > 0  ? `Вибрано: ${selectedCards.length} / 3  ·  ПКМ — скинути`
-            : 'Натисни на картку, щоб вибрати  ·  потрібно 3'}
-        </p>
       </main>
+
+      {/* Fixed action bar */}
+      {myRole !== 'spectator' && (
+        <div className="fixed bottom-0 left-0 right-0 z-10 bg-slate-900/90 backdrop-blur-md border-t border-white/10">
+          <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+            <p className="text-white/40 text-sm truncate">
+              {isBlocked
+                ? 'Чекай на наступний раунд'
+                : setResult === 'correct'
+                  ? null
+                  : selectedCards.length === 3
+                    ? 'ПКМ — скинути вибір'
+                    : selectedCards.length > 0
+                      ? `Вибрано: ${selectedCards.length} / 3  ·  ПКМ — скинути`
+                      : 'Вибери 3 картки'}
+            </p>
+            <motion.button
+              whileHover={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 1.05 } : {}}
+              whileTap={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 0.95 } : {}}
+              onClick={!isBlocked ? onSetSubmit : undefined}
+              disabled={isBlocked || selectedCards.length !== 3 || !!setResult}
+              className={[
+                'shrink-0 px-8 py-2.5 rounded-xl font-black text-lg transition-all',
+                isBlocked
+                  ? 'bg-red-500/15 border border-red-500/30 text-red-400/70 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 disabled:opacity-25 disabled:cursor-not-allowed',
+              ].join(' ')}
+            >
+              {isBlocked ? '🚫 Заблоковано' : 'SET!'}
+            </motion.button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -338,20 +394,23 @@ export default function GameRoom() {
   const { roomId } = useParams()
   const navigate   = useNavigate()
 
-  const [status,       setStatus]       = useState('loading') // loading|waiting|playing|finished|error
-  const [myRole,       setMyRole]       = useState(null)
-  const [players,      setPlayers]      = useState([])
-  const [boardCards,   setBoardCards]   = useState([])
-  const [deckSize,     setDeckSize]     = useState(0)
+  const [status,        setStatus]        = useState('loading') // loading|waiting|playing|finished|error
+  const [myRole,        setMyRole]        = useState(null)
+  const [players,       setPlayers]       = useState([])
+  const [boardCards,    setBoardCards]    = useState([])
+  const [deckSize,      setDeckSize]      = useState(0)
   const [selectedCards, setSelectedCards] = useState([])
-  const [setResult,    setSetResult]    = useState(null)      // null|'correct'|'incorrect'
-  const [lastSetBy,    setLastSetBy]    = useState(null)
-  const [finalUsers,   setFinalUsers]   = useState([])
-  const [errorMsg,     setErrorMsg]     = useState(null)
+  const [setResult,     setSetResult]     = useState(null)  // null|'correct'|'incorrect'
+  const [lastSetBy,     setLastSetBy]     = useState(null)
+  const [finalUsers,    setFinalUsers]    = useState([])
+  const [errorMsg,      setErrorMsg]      = useState(null)
+  const [isBlocked,     setIsBlocked]     = useState(false)
+  const [roundNotif,    setRoundNotif]    = useState(null)  // null|'skipped'
 
   const checkingRef  = useRef(false)
+  const blockTimerRef = useRef(null)
   // True only after server confirms room_joined. Cleanup skips leave_room until
-  // then, which prevents React 18 StrictMode's test-unmount from evicting the user
+  // then, which prevents React StrictMode's test-unmount from evicting the user
   // before the async join response arrives.
   const hasJoinedRef = useRef(false)
   const playerName   = localStorage.getItem(NAME_KEY) ?? ''
@@ -372,23 +431,29 @@ export default function GameRoom() {
     function onRoomJoined({ role, room }) {
       hasJoinedRef.current = true
       setMyRole(role)
+      setIsBlocked((room.blockedPlayerIds ?? []).includes(socket.id))
       applyRoom(room)
     }
     function onRoomUpdated({ users }) {
       setPlayers(users)
+      const self = users.find(u => u.id === socket.id)
+      if (self) setMyRole(self.role)
     }
     function onGameStarted({ room }) {
-      // Refresh own role in case spectator joined before start and is now watching
       const self = room.users.find(u => u.id === socket.id)
       if (self) setMyRole(self.role)
+      setIsBlocked(false)
       applyRoom(room)
     }
     function onBoardUpdated({ board, users, deckSize: ds, lastSet }) {
+      clearTimeout(blockTimerRef.current)
       setBoardCards(board)
       setPlayers(users)
       setDeckSize(ds)
       setLastSetBy(lastSet ?? null)
       setSetResult('correct')
+      setIsBlocked(false)
+      setRoundNotif(null)
       checkingRef.current = false
       setTimeout(() => {
         setSelectedCards([])
@@ -397,12 +462,43 @@ export default function GameRoom() {
       }, 900)
     }
     function onSetInvalid() {
+      // Only fires for 'taken' (card grabbed by another player simultaneously)
       setSetResult('incorrect')
       checkingRef.current = false
       setTimeout(() => {
         setSelectedCards([])
         setSetResult(null)
       }, 700)
+    }
+    function onSetBlocked() {
+      checkingRef.current = false
+      setSetResult('incorrect')
+      blockTimerRef.current = setTimeout(() => {
+        setSelectedCards([])
+        setSetResult(null)
+        setIsBlocked(true)
+      }, 700)
+    }
+    function onCardsAdded({ board, deckSize: ds }) {
+      clearTimeout(blockTimerRef.current)
+      setIsBlocked(false)
+      setBoardCards(board)
+      setDeckSize(ds)
+      setSelectedCards([])
+      setSetResult(null)
+      setRoundNotif('cards_added')
+      setTimeout(() => setRoundNotif(null), 2500)
+    }
+    function onRoundSkipped({ room }) {
+      clearTimeout(blockTimerRef.current)
+      setIsBlocked(false)
+      setBoardCards(room.board ?? [])
+      setDeckSize(room.deckSize ?? 0)
+      setPlayers(room.users)
+      setSelectedCards([])
+      setSetResult(null)
+      setRoundNotif('skipped')
+      setTimeout(() => setRoundNotif(null), 1800)
     }
     function onGameOver({ users }) {
       setFinalUsers(users)
@@ -413,24 +509,30 @@ export default function GameRoom() {
       setStatus('error')
     }
 
-    socket.on('room_joined',  onRoomJoined)
-    socket.on('room_updated', onRoomUpdated)
-    socket.on('game_started', onGameStarted)
+    socket.on('room_joined',   onRoomJoined)
+    socket.on('room_updated',  onRoomUpdated)
+    socket.on('game_started',  onGameStarted)
     socket.on('board_updated', onBoardUpdated)
-    socket.on('set_invalid',  onSetInvalid)
-    socket.on('game_over',    onGameOver)
-    socket.on('error',        onError)
+    socket.on('set_invalid',   onSetInvalid)
+    socket.on('set_blocked',   onSetBlocked)
+    socket.on('cards_added',   onCardsAdded)
+    socket.on('round_skipped', onRoundSkipped)
+    socket.on('game_over',     onGameOver)
+    socket.on('error',         onError)
 
     socket.emit('join_room', { roomId, playerName })
 
     return () => {
-      socket.off('room_joined',  onRoomJoined)
-      socket.off('room_updated', onRoomUpdated)
-      socket.off('game_started', onGameStarted)
+      socket.off('room_joined',   onRoomJoined)
+      socket.off('room_updated',  onRoomUpdated)
+      socket.off('game_started',  onGameStarted)
       socket.off('board_updated', onBoardUpdated)
-      socket.off('set_invalid',  onSetInvalid)
-      socket.off('game_over',    onGameOver)
-      socket.off('error',        onError)
+      socket.off('set_invalid',   onSetInvalid)
+      socket.off('set_blocked',   onSetBlocked)
+      socket.off('cards_added',   onCardsAdded)
+      socket.off('round_skipped', onRoundSkipped)
+      socket.off('game_over',     onGameOver)
+      socket.off('error',         onError)
       if (hasJoinedRef.current) {
         hasJoinedRef.current = false
         socket.emit('leave_room')
@@ -443,25 +545,24 @@ export default function GameRoom() {
   }, [])
 
   const handleCardClick = useCallback((cardId) => {
-    if (myRole === 'spectator' || setResult || selectedCards.length >= 3) return
+    if (isBlocked || myRole === 'spectator' || setResult) return
+    setSelectedCards(prev => {
+      if (prev.includes(cardId)) return prev.filter(id => id !== cardId)
+      if (prev.length >= 3) return prev
+      return [...prev, cardId]
+    })
+  }, [isBlocked, myRole, setResult])
 
-    const next = selectedCards.includes(cardId)
-      ? selectedCards.filter(id => id !== cardId)
-      : [...selectedCards, cardId]
-
-    setSelectedCards(next)
-
-    if (next.length === 3) {
-      if (checkingRef.current) return
-      checkingRef.current = true
-      socket.emit('check_set', { cardIds: next })
-    }
-  }, [myRole, setResult, selectedCards])
+  const handleSetSubmit = useCallback(() => {
+    if (selectedCards.length !== 3 || checkingRef.current || isBlocked || setResult) return
+    checkingRef.current = true
+    socket.emit('check_set', { cardIds: selectedCards })
+  }, [selectedCards, isBlocked, setResult])
 
   const handleClearSelection = useCallback(() => {
-    if (setResult || selectedCards.length === 0) return
+    if (setResult || isBlocked || selectedCards.length === 0) return
     setSelectedCards([])
-  }, [setResult, selectedCards.length])
+  }, [setResult, isBlocked, selectedCards.length])
 
   const handleLeave = useCallback(() => {
     hasJoinedRef.current = false
@@ -496,8 +597,11 @@ export default function GameRoom() {
       selectedCards={selectedCards}
       setResult={setResult}
       lastSetBy={lastSetBy}
+      roundNotif={roundNotif}
       myRole={myRole}
+      isBlocked={isBlocked}
       onCardClick={handleCardClick}
+      onSetSubmit={handleSetSubmit}
       onLeave={handleLeave}
       onClearSelection={handleClearSelection}
     />

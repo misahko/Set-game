@@ -71,12 +71,14 @@ function uniqueRoomId() {
 /** Returns the subset of room data the client is allowed to see (no full deck). */
 function roomSnapshot(room) {
   return {
-    id:       room.id,
-    status:   room.status,
-    adminId:  room.adminId,
-    users:    room.users,
-    board:    room.board,
-    deckSize: room.deck.length,
+    id:               room.id,
+    status:           room.status,
+    adminId:          room.adminId,
+    users:            room.users,
+    board:            room.board,
+    deckSize:         room.deck.length,
+    blockedPlayerIds: room.blockedPlayerIds ?? [],
+    round:            room.round ?? 0,
   }
 }
 
@@ -90,6 +92,42 @@ function ensureSetOnBoard(room) {
     room.board.push(...room.deck.splice(0, 3))
   }
   return boardHasSet(room.board)
+}
+
+const ROUND_TIMEOUT_MS = 3 * 60 * 1000
+
+/**
+ * Starts (or restarts) a 3-minute inactivity timer for the room.
+ * If nobody finds a set in time, 3 cards are added and all players are unblocked.
+ */
+function startRoundTimer(room) {
+  clearTimeout(room.roundTimer)
+  room.roundTimer = setTimeout(() => {
+    if (room.status !== 'playing') return
+
+    if (room.deck.length > 0) {
+      room.board.push(...room.deck.splice(0, 3))
+      const gameStillOn = ensureSetOnBoard(room)
+      if (!gameStillOn) {
+        room.status = 'finished'
+        io.to(room.id).emit('game_over', {
+          users: [...room.users].sort((a, b) => b.score - a.score),
+        })
+        console.log(`[${room.id}] game over (timer)`)
+        return
+      }
+    }
+
+    room.blockedPlayerIds = []
+    room.lastActivity = Date.now()
+    startRoundTimer(room)
+
+    io.to(room.id).emit('cards_added', {
+      board:    room.board,
+      deckSize: room.deck.length,
+    })
+    console.log(`[${room.id}] +3 cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`)
+  }, ROUND_TIMEOUT_MS)
 }
 
 // ── Socket.io event handlers ──────────────────────────────────────────────────
@@ -173,21 +211,26 @@ io.on('connection', (socket) => {
 
   // ── start_game ───────────────────────────────────────────────────────────────
   // No payload (server reads room from socket.data).
-  // Only the admin of a waiting room can start.
+  // Only the admin of a waiting room can start. Requires ≥2 active players.
   socket.on('start_game', () => {
     const room = rooms.get(socket.data.roomId)
     if (!room)                            return
     if (room.adminId !== socket.id)       return
     if (room.status  !== 'waiting')       return
 
+    const activePlayers = room.users.filter(u => u.role !== 'spectator').length
+    if (activePlayers < 2)                return
+
     const deck   = generateDeck()
     room.board   = deck.splice(0, 12)
     room.deck    = deck
     room.status  = 'playing'
+    room.blockedPlayerIds = []
+    room.round   = 1
     room.lastActivity = Date.now()
 
-    // If the initial 12 cards contain no set, deal extra cards automatically
     ensureSetOnBoard(room)
+    startRoundTimer(room)
 
     io.to(room.id).emit('game_started', { room: roomSnapshot(room) })
     console.log(`[${room.id}] game started — board: ${room.board.length}, deck: ${room.deck.length}`)
@@ -195,11 +238,8 @@ io.on('connection', (socket) => {
 
   // ── check_set ────────────────────────────────────────────────────────────────
   // Payload: { cardIds: [number, number, number] }
-  // Validates the set, updates board & score, and broadcasts the result.
-  //
-  // Node.js is single-threaded: by the time this handler runs, the previous
-  // one has already mutated room.board, so simultaneous submissions from two
-  // players are serialised automatically — no explicit locking needed.
+  // Round-based: wrong guess blocks the player for the rest of the round.
+  // When all active players are blocked, the round is skipped (new round starts).
   socket.on('check_set', ({ cardIds } = {}) => {
     const room = rooms.get(socket.data.roomId)
     if (!room || room.status !== 'playing') return
@@ -207,28 +247,49 @@ io.on('connection', (socket) => {
     const user = room.users.find(u => u.id === socket.id)
     if (!user || user.role === 'spectator') return
     if (!Array.isArray(cardIds) || cardIds.length !== 3) return
+    if (room.blockedPlayerIds.includes(socket.id)) return
 
-    // Resolve card objects from current board
     const cards = cardIds.map(id => room.board.find(c => c.id === id)).filter(Boolean)
 
-    // A card missing from the board means another player already took it
     if (cards.length !== 3) {
       return socket.emit('set_invalid', { reason: 'taken' })
     }
 
     if (!isSet(...cards)) {
-      return socket.emit('set_invalid', { reason: 'wrong' })
+      room.blockedPlayerIds.push(socket.id)
+      socket.emit('set_blocked', { round: room.round })
+
+      const activePlayers = room.users.filter(u => u.role !== 'spectator')
+      const allBlocked = activePlayers.every(u => room.blockedPlayerIds.includes(u.id))
+
+      if (allBlocked) {
+        room.blockedPlayerIds = []
+        room.round++
+        room.lastActivity = Date.now()
+        const gameStillOn = ensureSetOnBoard(room)
+        if (!gameStillOn) {
+          room.status = 'finished'
+          io.to(room.id).emit('game_over', {
+            users: [...room.users].sort((a, b) => b.score - a.score),
+          })
+          console.log(`[${room.id}] game over`)
+          return
+        }
+        io.to(room.id).emit('round_skipped', { room: roomSnapshot(room) })
+        console.log(`[${room.id}] round skipped — new round: ${room.round}`)
+      }
+      return
     }
 
     // ── Valid set ─────────────────────────────────────────────────────────────
 
-    // Remove the 3 matched cards and refill from deck
     room.board = room.board.filter(c => !cardIds.includes(c.id))
     room.board.push(...room.deck.splice(0, 3))
     user.score++
+    room.blockedPlayerIds = []
+    room.round++
     room.lastActivity = Date.now()
 
-    // If the updated board has no set, keep dealing until one exists or deck is gone
     const gameStillOn = ensureSetOnBoard(room)
 
     if (!gameStillOn) {
@@ -240,10 +301,13 @@ io.on('connection', (socket) => {
       return
     }
 
+    startRoundTimer(room)
+
     io.to(room.id).emit('board_updated', {
-      board:      room.board,
-      users:      room.users,
-      deckSize:   room.deck.length,
+      board:    room.board,
+      users:    room.users,
+      deckSize: room.deck.length,
+      round:    room.round,
       lastSet: {
         playerId:   socket.id,
         playerName: user.name,
@@ -271,15 +335,31 @@ function handleLeave(socket) {
   socket.leave(roomId)
 
   const leavingUser = room.users.find(u => u.id === socket.id)
-  room.users = room.users.filter(u => u.id !== socket.id)
+  room.users             = room.users.filter(u => u.id !== socket.id)
+  room.blockedPlayerIds  = (room.blockedPlayerIds ?? []).filter(id => id !== socket.id)
 
   console.log(`[${roomId}] "${leavingUser?.name}" left — ${room.users.length} remaining`)
 
   // Delete the room when it becomes empty (critical for memory safety)
   if (room.users.length === 0) {
+    clearTimeout(room.roundTimer)
     rooms.delete(roomId)
     console.log(`[${roomId}] deleted — empty`)
     return
+  }
+
+  // End the game if fewer than 2 active players remain
+  if (room.status === 'playing') {
+    const activePlayers = room.users.filter(u => u.role !== 'spectator')
+    if (activePlayers.length < 2) {
+      room.status = 'finished'
+      clearTimeout(room.roundTimer)
+      io.to(roomId).emit('game_over', {
+        users: [...room.users].sort((a, b) => b.score - a.score),
+      })
+      console.log(`[${roomId}] game over — only ${activePlayers.length} active player(s) left`)
+      return
+    }
   }
 
   // Re-assign admin if the admin left
@@ -306,6 +386,7 @@ setInterval(() => {
   let removed  = 0
   for (const [id, room] of rooms) {
     if (room.lastActivity < cutoff) {
+      clearTimeout(room.roundTimer)
       rooms.delete(id)
       removed++
     }
