@@ -201,15 +201,10 @@ function formatTimeLeft(ms) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-function ScorePanel({ players, roomId, deckSize, timeLeft, onLeave }) {
-  const urgent = timeLeft !== null && timeLeft < 30_000
-  const timerStr = timeLeft !== null ? formatTimeLeft(timeLeft) : null
-
+function ScorePanel({ players, deckSize, onLeave }) {
   return (
     <header className="bg-slate-900/80 backdrop-blur-md border-b border-white/10 sticky top-0 z-10">
       <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
-        <span className="text-white/30 font-mono text-xs shrink-0 hidden sm:block">{roomId}</span>
-
         <div className="flex-1 flex items-center gap-4 overflow-x-auto">
           {players.map(p => (
             <div key={p.id} className={`flex items-center gap-1.5 shrink-0 transition-opacity ${p.online === false ? 'opacity-40' : ''}`}>
@@ -224,18 +219,9 @@ function ScorePanel({ players, roomId, deckSize, timeLeft, onLeave }) {
         </div>
 
         <div className="shrink-0 flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-3">
-            {timerStr && (
-              <span className={`font-mono text-sm tabular-nums transition-colors ${urgent ? 'text-orange-400 font-bold' : 'text-white/50'}`}>
-                ⏱ {timerStr}
-              </span>
-            )}
-            {deckSize > 0 && (
-              <span className="text-white/50 text-sm">
-                Колода: {deckSize}
-              </span>
-            )}
-          </div>
+          {deckSize > 0 && (
+            <span className="text-white/40 text-sm hidden sm:block">Колода: {deckSize}</span>
+          )}
           <button onClick={onLeave}
             className="px-3 py-1.5 text-xs font-semibold text-white/50 hover:text-white border border-white/10 hover:border-white/30 rounded-lg transition-all">
             Вийти
@@ -257,7 +243,7 @@ function GameView({
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      <ScorePanel players={players} roomId={roomId} deckSize={deckSize} timeLeft={timeLeft} onLeave={onLeave} />
+      <ScorePanel players={players} deckSize={deckSize} onLeave={onLeave} />
 
       <main
         className="max-w-5xl mx-auto px-4 py-6 pb-28 relative"
@@ -374,37 +360,55 @@ function GameView({
       </main>
 
       {/* Fixed action bar */}
-      {myRole !== 'spectator' && (
-        <div className="fixed bottom-0 left-0 right-0 z-10 bg-slate-900/90 backdrop-blur-md border-t border-white/10">
-          <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
-            <p className="text-white/40 text-sm truncate">
-              {isBlocked
-                ? 'Чекай на наступний раунд'
-                : setResult === 'correct'
-                  ? null
-                  : selectedCards.length === 3
-                    ? 'ПКМ — скинути вибір'
-                    : selectedCards.length > 0
-                      ? `Вибрано: ${selectedCards.length} / 3  ·  ПКМ — скинути`
-                      : 'Вибери 3 картки'}
-            </p>
-            <motion.button
-              whileHover={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 1.05 } : {}}
-              whileTap={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 0.95 } : {}}
-              onClick={!isBlocked ? onSetSubmit : undefined}
-              disabled={isBlocked || selectedCards.length !== 3 || !!setResult}
-              className={[
-                'shrink-0 px-8 py-2.5 rounded-xl font-black text-lg transition-all',
-                isBlocked
-                  ? 'bg-red-500/15 border border-red-500/30 text-red-400/70 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 disabled:opacity-25 disabled:cursor-not-allowed',
-              ].join(' ')}
-            >
-              {isBlocked ? '🚫 Заблоковано' : 'SET!'}
-            </motion.button>
+      {(() => {
+        const urgent   = timeLeft !== null && timeLeft < 30_000
+        const timerStr = timeLeft !== null ? formatTimeLeft(timeLeft) : null
+        return (
+          <div className="fixed bottom-0 left-0 right-0 z-10 bg-slate-900/90 backdrop-blur-md border-t border-white/10">
+            <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
+              {/* Left: room id + timer */}
+              <div className="flex items-center gap-4 flex-1">
+                <span className="text-white/30 font-mono text-base hidden sm:block">{roomId}</span>
+                {timerStr && (
+                  <span className={`font-mono text-xl font-bold tabular-nums transition-colors ${urgent ? 'text-orange-400' : 'text-white/60'}`}>
+                    ⏱ {timerStr}
+                  </span>
+                )}
+              </div>
+
+              {myRole !== 'spectator' && (
+                <>
+                  <p className="text-white/40 text-sm shrink-0">
+                    {isBlocked
+                      ? 'Чекай на наступний раунд'
+                      : setResult === 'correct'
+                        ? null
+                        : selectedCards.length === 3
+                          ? 'ПКМ — скинути вибір'
+                          : selectedCards.length > 0
+                            ? `Вибрано: ${selectedCards.length} / 3`
+                            : 'Вибери 3 картки'}
+                  </p>
+                  <motion.button
+                    whileHover={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 1.05 } : {}}
+                    whileTap={!isBlocked && selectedCards.length === 3 && !setResult ? { scale: 0.95 } : {}}
+                    onClick={!isBlocked ? onSetSubmit : undefined}
+                    disabled={isBlocked || selectedCards.length !== 3 || !!setResult}
+                    className={[
+                      'shrink-0 px-8 py-2.5 rounded-xl font-black text-lg transition-all',
+                      isBlocked
+                        ? 'bg-red-500/15 border border-red-500/30 text-red-400/70 cursor-not-allowed'
+                        : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 disabled:opacity-25 disabled:cursor-not-allowed',
+                    ].join(' ')}
+                  >
+                    {isBlocked ? '🚫 Заблоковано' : 'SET!'}
+                  </motion.button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }
