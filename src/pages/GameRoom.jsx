@@ -378,7 +378,7 @@ function GameView({
 
               {myRole !== 'spectator' && (
                 <>
-                  <p className="text-white/40 text-sm shrink-0">
+                  <p className="text-white/40 text-sm shrink-0 hidden sm:block">
                     {isBlocked
                       ? 'Чекай на наступний раунд'
                       : setResult === 'correct'
@@ -395,7 +395,7 @@ function GameView({
                     onClick={!isBlocked ? onSetSubmit : undefined}
                     disabled={isBlocked || selectedCards.length !== 3 || !!setResult}
                     className={[
-                      'shrink-0 px-8 py-2.5 rounded-xl font-black text-lg transition-all',
+                      'shrink-0 px-4 sm:px-8 py-2.5 rounded-xl font-black text-lg transition-all',
                       isBlocked
                         ? 'bg-red-500/15 border border-red-500/30 text-red-400/70 cursor-not-allowed'
                         : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 disabled:opacity-25 disabled:cursor-not-allowed',

@@ -225,10 +225,12 @@ io.on('connection', (socket) => {
     const list = []
     for (const room of rooms.values()) {
       if (room.status === 'waiting') {
+        const admin = room.users.find(u => u.id === room.adminId)
         list.push({
           id:          room.id,
           playerCount: room.users.length,
           maxPlayers:  4,
+          adminName:   admin?.name ?? null,
         })
       }
     }

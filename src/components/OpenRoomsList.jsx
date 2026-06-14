@@ -10,7 +10,9 @@ function RoomRow({ room, disabled, onJoin }) {
       transition-all duration-200
     ">
       <div className="flex flex-col">
-        <span className="text-white font-medium">Кімната</span>
+        <span className="text-white font-medium">
+          {room.adminName ? `Кімната ${room.adminName}` : 'Кімната'}
+        </span>
         <span className="text-sm text-indigo-300/70 font-mono tracking-widest">#{room.id}</span>
       </div>
 
