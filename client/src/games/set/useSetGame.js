@@ -10,6 +10,7 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
 
   const checkingRef = useRef(false);
   const blockTimerRef = useRef(null);
+  const successTimerRef = useRef(null);
 
   const boardCards = view?.board ?? [];
   const deckSize = view?.deckSize ?? 0;
@@ -30,11 +31,18 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
 
   useEffect(() => {
     return subscribeGameEvents({
-      onStateUpdated({ event }) {
+      onStateUpdated({ view: nextView, event }) {
         if (!event) return;
 
         if (event.type === "set_found") {
+          const remainingIds = new Set(
+            (nextView?.board ?? []).map((card) => card.id),
+          );
           clearTimeout(blockTimerRef.current);
+          clearTimeout(successTimerRef.current);
+          setSelectedCards((prev) =>
+            prev.filter((id) => remainingIds.has(id)),
+          );
           setLastSetBy({
             playerId: event.playerId,
             playerName: event.playerName,
@@ -42,8 +50,7 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
           setSetResult("correct");
           setRoundNotif(null);
           checkingRef.current = false;
-          setTimeout(() => {
-            setSelectedCards([]);
+          successTimerRef.current = setTimeout(() => {
             setSetResult(null);
             setLastSetBy(null);
           }, 900);
@@ -52,6 +59,7 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
 
         if (event.type === "cards_added") {
           clearTimeout(blockTimerRef.current);
+          clearTimeout(successTimerRef.current);
           setSelectedCards([]);
           setSetResult(null);
           setRoundNotif("cards_added");
@@ -61,6 +69,7 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
 
         if (event.type === "round_skipped") {
           clearTimeout(blockTimerRef.current);
+          clearTimeout(successTimerRef.current);
           setSelectedCards([]);
           setSetResult(null);
           setRoundNotif("skipped");
@@ -71,6 +80,7 @@ export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
       onMoveRejected({ reason }) {
         checkingRef.current = false;
         if (reason === "wrong_move" || reason === "taken" || reason === "stale_round") {
+          clearTimeout(successTimerRef.current);
           setSetResult("incorrect");
           clearTimeout(blockTimerRef.current);
           blockTimerRef.current = setTimeout(() => {
