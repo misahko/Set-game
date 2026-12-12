@@ -4,7 +4,7 @@ const express = require("express");
 const http = require("http");
 const path = require("path");
 const { Server } = require("socket.io");
-const { generateDeck, isSet, boardHasSet } = require("./gameLogic");
+const { generateDeck, isSet, boardHasSet } = require("../shared/games/set/index.js");
 
 // ── App setup ─────────────────────────────────────────────────────────────────
 

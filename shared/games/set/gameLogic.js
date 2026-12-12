@@ -1,16 +1,13 @@
-'use strict'
-
-const SHAPES   = ['oval', 'diamond', 'squiggle']
-const COLORS   = ['red', 'green', 'purple']
-const SHADINGS = ['solid', 'striped', 'empty']
-const COUNTS   = [1, 2, 3]
+export const SHAPES   = ['oval', 'diamond', 'squiggle']
+export const COLORS   = ['red', 'green', 'purple']
+export const SHADINGS = ['solid', 'striped', 'empty']
+export const COUNTS   = [1, 2, 3]
 
 /**
- * Generates all 81 unique Set cards (3^4 combinations) and returns them
- * in a random order (Fisher-Yates shuffle).
+ * Generates all 81 unique Set cards (3^4 combinations) in canonical order.
  * @returns {Card[]}
  */
-function generateDeck() {
+export function createDeck() {
   const cards = []
   let id = 0
 
@@ -20,14 +17,24 @@ function generateDeck() {
   for (const count   of COUNTS)
     cards.push({ id: id++, shape, color, shading, count })
 
-  return shuffle(cards)
+  return cards
+}
+
+/**
+ * Generates all 81 unique Set cards (3^4 combinations) and returns them
+ * in a random order (Fisher-Yates shuffle).
+ * @param {() => number} [rng=Math.random]
+ * @returns {Card[]}
+ */
+export function generateDeck(rng = Math.random) {
+  return shuffle(createDeck(), rng)
 }
 
 /** Returns a new shuffled copy of the array (Fisher-Yates). */
-function shuffle(arr) {
+export function shuffle(arr, rng = Math.random) {
   const a = [...arr]
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(rng() * (i + 1))
     ;[a[i], a[j]] = [a[j], a[i]]
   }
   return a
@@ -46,7 +53,7 @@ function shuffle(arr) {
  * @param {Card} c3
  * @returns {boolean}
  */
-function isSet(c1, c2, c3) {
+export function isSet(c1, c2, c3) {
   for (const prop of ['shape', 'color', 'shading', 'count']) {
     const unique = new Set([c1[prop], c2[prop], c3[prop]]).size
     if (unique === 2) return false
@@ -64,7 +71,7 @@ function isSet(c1, c2, c3) {
  * @param {Card[]} board
  * @returns {boolean}
  */
-function boardHasSet(board) {
+export function boardHasSet(board) {
   const n = board.length
   for (let i = 0; i < n - 2; i++)
   for (let j = i + 1; j < n - 1; j++)
@@ -72,5 +79,3 @@ function boardHasSet(board) {
     if (isSet(board[i], board[j], board[k])) return true
   return false
 }
-
-module.exports = { generateDeck, isSet, boardHasSet }
