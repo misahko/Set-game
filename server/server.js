@@ -29,7 +29,7 @@ const io = new Server(server, {
 });
 
 if (isProd) {
-  const distDir = path.join(__dirname, "../dist");
+  const distDir = path.join(__dirname, "../client/dist");
   app.use(express.static(distDir));
   app.get("/health", (_, res) =>
     res.json({ status: "ok", rooms: rooms.size, uptime: process.uptime() }),
