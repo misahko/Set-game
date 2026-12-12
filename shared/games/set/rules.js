@@ -71,12 +71,14 @@ export function incrementPlayerScore(users, playerId, delta = 1) {
 }
 
 /**
- * Returns a new array of users sorted by score descending.
- * @param {Array<{ score: number }>} users
- * @returns {Array<{ score: number }>}
+ * Returns a new array of non-spectator players sorted by score descending.
+ * @param {Array<{ role?: string, score: number }>} users
+ * @returns {Array<{ role?: string, score: number }>}
  */
 export function rankPlayersByScore(users) {
-  return [...users].sort((a, b) => b.score - a.score)
+  return users
+    .filter((u) => u.role !== 'spectator')
+    .sort((a, b) => b.score - a.score)
 }
 
 /**

@@ -522,16 +522,16 @@ describe('SET blocking, scoring, timer, and game over', () => {
       [
         { id: 'u2', score: 3 },
         { id: 'u1', score: 2 },
-        { id: 'u3', score: 0 },
       ],
     )
   })
 
   it('incrementPlayerScore and rankPlayersByScore are pure', () => {
     const users = [
-      { id: 'a', score: 1 },
-      { id: 'b', score: 4 },
-      { id: 'c', score: 2 },
+      { id: 'a', role: 'admin', score: 1 },
+      { id: 'b', role: 'player', score: 4 },
+      { id: 'c', role: 'player', score: 2 },
+      { id: 's', role: 'spectator', score: 0 },
     ]
     const inc = incrementPlayerScore(users, 'a', 1)
     assert.equal(users[0].score, 1)
@@ -544,7 +544,7 @@ describe('SET blocking, scoring, timer, and game over', () => {
     )
     assert.deepEqual(
       users.map((u) => u.id),
-      ['a', 'b', 'c'],
+      ['a', 'b', 'c', 's'],
     )
   })
 

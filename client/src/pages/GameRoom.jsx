@@ -49,8 +49,9 @@ function ErrorScreen({ message, onBack }) {
 }
 
 function GameOverScreen({ users, onBack }) {
+  const rankedUsers = users.filter((u) => u.role !== "spectator");
   const medals = ["🥇", "🥈", "🥉"];
-  const winner = users[0];
+  const winner = rankedUsers[0];
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
       <motion.div
@@ -70,7 +71,7 @@ function GameOverScreen({ users, onBack }) {
         </div>
 
         <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 mb-6 flex flex-col gap-2">
-          {users.map((u, i) => (
+          {rankedUsers.map((u, i) => (
             <div key={u.id} className="flex items-center gap-3 py-1.5">
               <span className="text-2xl w-8 text-center">
                 {medals[i] ?? "  "}
