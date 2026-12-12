@@ -7,6 +7,8 @@ const { Server } = require("socket.io");
 const {
   generateDeck,
   dealInitialBoard,
+  areAllActivePlayersBlocked,
+  resolveAllBlocked,
   evaluateSetClaim,
   dealTimerCards,
   rankPlayersByScore,
@@ -428,6 +430,7 @@ io.on("connection", (socket) => {
           evictUser(room, user);
         }, 60_000),
       );
+      applyAllBlockedIfNeeded(room);
     } else {
       // No persistent ID — evict immediately (legacy behaviour)
       evictUser(room, user);
@@ -508,6 +511,38 @@ function evictUser(room, user) {
   }
 
   io.to(room.id).emit("room_updated", { users: room.users });
+  applyAllBlockedIfNeeded(room);
+}
+
+function applyAllBlockedIfNeeded(room) {
+  if (room.status !== "playing") return;
+  if (!areAllActivePlayersBlocked(room.users, room.blockedPlayerIds ?? [])) {
+    return;
+  }
+
+  const result = resolveAllBlocked({
+    board: room.board,
+    deck: room.deck,
+    users: room.users,
+    round: room.round,
+  });
+  room.blockedPlayerIds = result.blockedPlayerIds;
+  room.round = result.round;
+  room.board = result.board;
+  room.deck = result.deck;
+  room.lastActivity = Date.now();
+
+  if (result.gameOver) {
+    room.status = "finished";
+    io.to(room.id).emit("game_over", {
+      users: rankPlayersByScore(room.users),
+    });
+    console.log(`[${room.id}] game over`);
+    return;
+  }
+
+  io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
+  console.log(`[${room.id}] round skipped — new round: ${room.round}`);
 }
 
 // ── Stale-room cleanup (belt-and-suspenders) ──────────────────────────────────

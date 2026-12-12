@@ -16,6 +16,7 @@ import {
   incrementPlayerScore,
   rankPlayersByScore,
   areAllActivePlayersBlocked,
+  resolveAllBlocked,
   evaluateSetClaim,
   dealTimerCards,
 } from './index.js'
@@ -462,13 +463,45 @@ describe('SET blocking, scoring, timer, and game over', () => {
     )
   })
 
-  it('excludes offline players from areAllActivePlayersBlocked', () => {
+  it('excludes offline players from areAllActivePlayersBlocked and returns false when none are online', () => {
     const usersWithOffline = [
       { id: 'u1', name: 'Alice', role: 'admin', score: 0, online: true },
       { id: 'u2', name: 'Bob', role: 'player', score: 0, online: false },
       { id: 'u3', name: 'Carol', role: 'spectator', score: 0, online: true },
     ]
     assert.equal(areAllActivePlayersBlocked(usersWithOffline, ['u1']), true)
+
+    const allOffline = [
+      { id: 'u1', name: 'Alice', role: 'admin', score: 0, online: false },
+      { id: 'u2', name: 'Bob', role: 'player', score: 0, online: false },
+      { id: 'u3', name: 'Carol', role: 'spectator', score: 0, online: true },
+    ]
+    assert.equal(areAllActivePlayersBlocked(allOffline, []), false)
+    assert.equal(areAllActivePlayersBlocked(allOffline, ['u1', 'u2']), false)
+  })
+
+  it('resolveAllBlocked advances round, clears blockedPlayerIds, and checks game over', () => {
+    const res = resolveAllBlocked({
+      board: boardWithSet,
+      deck: [],
+      users: baseUsers,
+      round: 2,
+    })
+    assert.equal(res.outcome, 'round_skipped')
+    assert.equal(res.gameOver, false)
+    assert.equal(res.round, 3)
+    assert.deepEqual(res.blockedPlayerIds, [])
+
+    const overRes = resolveAllBlocked({
+      board: NO_SET_12,
+      deck: [],
+      users: baseUsers,
+      round: 2,
+    })
+    assert.equal(overRes.outcome, 'blocked_game_over')
+    assert.equal(overRes.gameOver, true)
+    assert.equal(overRes.round, 3)
+    assert.deepEqual(overRes.blockedPlayerIds, [])
   })
 
   it('triggers game_over and returns ranked users when final set is claimed with empty deck', () => {

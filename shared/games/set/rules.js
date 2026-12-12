@@ -89,7 +89,32 @@ export function areAllActivePlayersBlocked(users, blockedPlayerIds) {
   const activePlayers = users.filter(
     (u) => u.role !== 'spectator' && u.online !== false,
   )
-  return activePlayers.every((u) => blockedPlayerIds.includes(u.id))
+  return (
+    activePlayers.length > 0 &&
+    activePlayers.every((u) => blockedPlayerIds.includes(u.id))
+  )
+}
+
+/**
+ * Pure transition when all active online players are blocked.
+ * Clears blockedPlayerIds, advances round, and checks whether a set still exists.
+ * @param {{ board: Card[], deck: Card[], users: User[], round?: number }} state
+ */
+export function resolveAllBlocked({ board, deck, users, round = 1 }) {
+  const ensured = ensureSetOnBoard(board, deck)
+  const gameOver = !ensured.hasSet
+
+  return {
+    outcome: gameOver ? 'blocked_game_over' : 'round_skipped',
+    allBlocked: true,
+    gameOver,
+    board: ensured.board,
+    deck: ensured.deck,
+    users: users.map((u) => ({ ...u })),
+    rankedUsers: gameOver ? rankPlayersByScore(users) : undefined,
+    blockedPlayerIds: [],
+    round: round + 1,
+  }
 }
 
 /**
@@ -139,20 +164,9 @@ export function evaluateSetClaim(
       }
     }
 
-    const ensured = ensureSetOnBoard(board, deck)
-    const gameOver = !ensured.hasSet
-
     return {
-      outcome: gameOver ? 'blocked_game_over' : 'round_skipped',
+      ...resolveAllBlocked({ board, deck, users, round }),
       blockedRound,
-      allBlocked: true,
-      gameOver,
-      board: ensured.board,
-      deck: ensured.deck,
-      users: users.map((u) => ({ ...u })),
-      rankedUsers: gameOver ? rankPlayersByScore(users) : undefined,
-      blockedPlayerIds: [],
-      round: round + 1,
     }
   }
 

@@ -20,6 +20,7 @@ export {
   incrementPlayerScore,
   rankPlayersByScore,
   areAllActivePlayersBlocked,
+  resolveAllBlocked,
   evaluateSetClaim,
   dealTimerCards,
 } from './rules.js'
