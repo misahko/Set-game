@@ -214,15 +214,18 @@ export function dealTimerCards(board, deck) {
     return {
       board: ensured.board,
       deck: ensured.deck,
+      cardsAdded: ensured.board.length - board.length,
       blockedPlayerIds: [],
       gameOver: !ensured.hasSet,
     }
   }
 
+  const hasSet = boardHasSet(board)
   return {
     board: [...board],
     deck: [],
+    cardsAdded: 0,
     blockedPlayerIds: [],
-    gameOver: false,
+    gameOver: !hasSet,
   }
 }

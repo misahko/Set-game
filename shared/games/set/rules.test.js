@@ -548,7 +548,7 @@ describe('SET blocking, scoring, timer, and game over', () => {
     )
   })
 
-  it('dealTimerCards appends 3 cards when deck is non-empty, handles gameOver, and preserves empty-deck behavior', () => {
+  it('dealTimerCards reports cardsAdded count, handles gameOver, and adds 0 cards on empty deck', () => {
     const draw = [
       cardBy('oval', 'red', 'solid', 3),
       cardBy('squiggle', 'purple', 'empty', 1),
@@ -556,6 +556,7 @@ describe('SET blocking, scoring, timer, and game over', () => {
     ]
     const res = dealTimerCards(NO_SET_12, draw)
     assert.equal(res.gameOver, false)
+    assert.equal(res.cardsAdded, 3)
     assert.equal(res.board.length, 15)
     assert.equal(res.deck.length, 0)
     assert.deepEqual(res.blockedPlayerIds, [])
@@ -572,15 +573,22 @@ describe('SET blocking, scoring, timer, and game over', () => {
     ]
     const overRes = dealTimerCards(NO_SET_12, noSetDraw)
     assert.equal(overRes.gameOver, true)
+    assert.equal(overRes.cardsAdded, 3)
     assert.equal(overRes.board.length, 15)
 
-    // Empty deck -> current server behavior returns board unchanged, gameOver false
+    // Empty deck with set on board -> 0 cards added, gameOver false
     const emptyRes = dealTimerCards(boardWithSet, [])
     assert.equal(emptyRes.gameOver, false)
+    assert.equal(emptyRes.cardsAdded, 0)
     assert.deepEqual(
       emptyRes.board.map((c) => c.id),
       boardWithSet.map((c) => c.id),
     )
     assert.deepEqual(emptyRes.blockedPlayerIds, [])
+
+    // Empty deck with no set on board -> 0 cards added, gameOver true
+    const emptyOverRes = dealTimerCards(NO_SET_12, [])
+    assert.equal(emptyOverRes.gameOver, true)
+    assert.equal(emptyOverRes.cardsAdded, 0)
   })
 })

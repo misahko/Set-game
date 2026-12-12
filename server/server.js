@@ -135,14 +135,22 @@ function startRoundTimer(room) {
     room.lastActivity = Date.now();
     startRoundTimer(room);
 
-    io.to(room.id).emit("cards_added", {
-      board: room.board,
-      deckSize: room.deck.length,
-      roundTimerEndsAt: room.roundTimerEndsAt,
-    });
-    console.log(
-      `[${room.id}] +3 cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`,
-    );
+    if (timerResult.cardsAdded > 0) {
+      io.to(room.id).emit("cards_added", {
+        board: room.board,
+        deckSize: room.deck.length,
+        roundTimerEndsAt: room.roundTimerEndsAt,
+      });
+      console.log(
+        `[${room.id}] +${timerResult.cardsAdded} cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`,
+      );
+    } else {
+      room.round++;
+      io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
+      console.log(
+        `[${room.id}] timer expired with empty deck — round skipped (${room.round})`,
+      );
+    }
   }, ROUND_TIMEOUT_MS);
 }
 
