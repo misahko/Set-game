@@ -24,3 +24,6 @@ export {
   evaluateSetClaim,
   dealTimerCards,
 } from './rules.js'
+
+export { HOW_TO_PLAY } from './howToPlay.js'
+export { DEFAULT_ROUND_TIMEOUT_MS, setGameModule } from './module.js'
