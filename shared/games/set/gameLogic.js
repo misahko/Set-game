@@ -54,11 +54,24 @@ export function shuffle(arr, rng = Math.random) {
  * @returns {boolean}
  */
 export function isSet(c1, c2, c3) {
+  if (!c1 || !c2 || !c3) return false
+  if (c1 === c2 || c1 === c3 || c2 === c3) return false
+  if (
+    c1.id !== undefined &&
+    c2.id !== undefined &&
+    c3.id !== undefined &&
+    new Set([c1.id, c2.id, c3.id]).size !== 3
+  ) {
+    return false
+  }
+
+  let identicalProps = 0
   for (const prop of ['shape', 'color', 'shading', 'count']) {
     const unique = new Set([c1[prop], c2[prop], c3[prop]]).size
     if (unique === 2) return false
+    if (unique === 1) identicalProps++
   }
-  return true
+  return identicalProps < 4
 }
 
 /**

@@ -103,7 +103,11 @@ export function evaluateSetClaim(
 ) {
   const user = users.find((u) => u.id === playerId)
   if (!user || user.role === 'spectator') return { outcome: 'ignored' }
-  if (!Array.isArray(cardIds) || cardIds.length !== SET_SIZE) {
+  if (
+    !Array.isArray(cardIds) ||
+    cardIds.length !== SET_SIZE ||
+    new Set(cardIds).size !== SET_SIZE
+  ) {
     return { outcome: 'ignored' }
   }
   if (blockedPlayerIds.includes(playerId)) return { outcome: 'ignored' }

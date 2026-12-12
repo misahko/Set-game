@@ -174,9 +174,20 @@ describe('SET validation (isSet, boardHasSet, isGameOver)', () => {
     )
   })
 
-  it('locks in current gameLogic behavior for identical card passed 3 times', () => {
+  it('rejects duplicate cards in isSet (same reference, same id, or identical properties)', () => {
     const c = cardBy('oval', 'red', 'solid', 1)
-    assert.equal(isSet(c, c, c), true)
+    const c2 = cardBy('oval', 'red', 'solid', 2)
+    assert.equal(isSet(c, c, c), false)
+    assert.equal(isSet(c, c, c2), false)
+    assert.equal(isSet({ ...c }, { ...c }, { ...c }), false)
+    assert.equal(
+      isSet(
+        { shape: 'oval', color: 'red', shading: 'solid', count: 1 },
+        { shape: 'oval', color: 'red', shading: 'solid', count: 1 },
+        { shape: 'oval', color: 'red', shading: 'solid', count: 1 },
+      ),
+      false,
+    )
   })
 
   it('boardHasSet accurately detects absence and presence of a set', () => {
@@ -384,6 +395,26 @@ describe('SET blocking, scoring, timer, and game over', () => {
       evaluateSetClaim(
         { board: boardWithSet, deck: [], users: baseUsers, blockedPlayerIds: [], round: 1 },
         { playerId: 'u1', cardIds: [validSet[0].id, validSet[1].id] },
+      ),
+      { outcome: 'ignored' },
+    )
+  })
+
+  it('ignores duplicate card IDs even when those cards are on the board', () => {
+    const id0 = validSet[0].id
+    const id1 = validSet[1].id
+
+    assert.deepEqual(
+      evaluateSetClaim(
+        { board: boardWithSet, deck: [], users: baseUsers, blockedPlayerIds: [], round: 1 },
+        { playerId: 'u1', cardIds: [id0, id0, id0] },
+      ),
+      { outcome: 'ignored' },
+    )
+    assert.deepEqual(
+      evaluateSetClaim(
+        { board: boardWithSet, deck: [], users: baseUsers, blockedPlayerIds: [], round: 1 },
+        { playerId: 'u1', cardIds: [id0, id0, id1] },
       ),
       { outcome: 'ignored' },
     )
