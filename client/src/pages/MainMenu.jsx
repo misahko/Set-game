@@ -56,7 +56,7 @@ export default function MainMenu() {
   function handleCreate() {
     setError(null)
     setLoading(true)
-    socket.emit('create_room', { playerName: playerName.trim(), playerId: getPlayerId() })
+    socket.emit('create_room', { gameId: 'set', playerName: playerName.trim(), playerId: getPlayerId() })
   }
 
   function handleJoin(roomId) {
