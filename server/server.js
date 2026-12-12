@@ -542,13 +542,13 @@ function applyAllBlockedIfNeeded(room) {
 // ── Stale-room cleanup (belt-and-suspenders) ──────────────────────────────────
 // Rooms where all players disconnected without an explicit leave_room event
 // (e.g. crash, browser kill) are caught here.  Runs every 30 minutes and
-// removes any room with no activity in the last 2 hours.
+// removes any room with no activity in the last hour.
 
-const TWO_HOURS = 60 * 60 * 1000;
+const STALE_ROOM_TTL_MS = 60 * 60 * 1000;
 
 setInterval(
   () => {
-    const cutoff = Date.now() - TWO_HOURS;
+    const cutoff = Date.now() - STALE_ROOM_TTL_MS;
     let removed = 0;
     for (const [id, room] of rooms) {
       if (room.lastActivity < cutoff) {
