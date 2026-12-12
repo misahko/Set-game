@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import socket from "../socket";
-import Card from "../components/Card";
 import { getPlayerId } from "../utils/playerId";
+import { HOW_TO_PLAY } from "../games/set/howToPlay";
+import SetGameView from "../games/set/SetGameView";
+import { useSetGame } from "../games/set/useSetGame";
 
 const NAME_KEY = "set_player_name";
 
@@ -93,24 +95,6 @@ function GameOverScreen({ users, onBack }) {
 }
 
 // ─── Lobby ────────────────────────────────────────────────────────────────────
-
-const HOW_TO_PLAY = [
-  {
-    icon: "🃏",
-    title: "Мета",
-    text: "Знайди 3 картки, де кожна властивостивість або однакова у всіх, або різна у всіх.",
-  },
-  {
-    icon: "🔷",
-    title: "Властивості",
-    text: "Форма · Колір · Заповнення · Кількість",
-  },
-  {
-    icon: "✅",
-    title: "Приклад",
-    text: "1 червоний овал (суцільний) · 2 зелені ромби (смугасті) · 3 фіолетові squiggle (пусті)",
-  },
-];
 
 const ROLE_STYLE = {
   admin: "bg-amber-500/20  text-amber-300  border-amber-500/30",
@@ -249,294 +233,6 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
   );
 }
 
-// ─── Game: score panel ────────────────────────────────────────────────────────
-
-function formatTimeLeft(ms) {
-  const secs = Math.ceil(ms / 1000);
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function ScorePanel({ players, deckSize, onLeave }) {
-  return (
-    <header className="bg-slate-900/80 backdrop-blur-md border-b border-white/10 sticky top-0 z-10">
-      <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
-        <div className="flex-1 flex items-center gap-4 overflow-x-auto">
-          {players.map(
-            (p) =>
-              p.role !== "spectator" && (
-                <div
-                  key={p.id}
-                  className={`flex items-center gap-1.5 shrink-0 transition-opacity ${p.online === false ? "opacity-40" : ""}`}
-                >
-                  <span className="text-white/80 text-sm font-medium whitespace-nowrap">
-                    {p.name}
-                  </span>
-                  <span className="text-indigo-400 font-black text-sm">
-                    {p.score}
-                  </span>
-                  {p.online === false && (
-                    <span className="text-white/30 text-xs">↻</span>
-                  )}
-                </div>
-              ),
-          )}
-        </div>
-
-        <div className="shrink-0 flex items-center gap-3">
-          {deckSize > 0 && (
-            <span className="text-white/40 text-sm hidden sm:block">
-              Колода: {deckSize}
-            </span>
-          )}
-          <button
-            onClick={onLeave}
-            className="px-3 py-1.5 text-xs font-semibold text-white/50 hover:text-white border border-white/10 hover:border-white/30 rounded-lg transition-all"
-          >
-            Вийти
-          </button>
-        </div>
-      </div>
-    </header>
-  );
-}
-
-// ─── Game: board ──────────────────────────────────────────────────────────────
-
-function GameView({
-  roomId,
-  players,
-  boardCards,
-  deckSize,
-  actualTimeLeft,
-  selectedCards,
-  setResult,
-  lastSetBy,
-  roundNotif,
-  myRole,
-  isBlocked,
-  onCardClick,
-  onSetSubmit,
-  onLeave,
-  onClearSelection,
-}) {
-  const isInteractive = myRole !== "spectator" && !isBlocked && !setResult;
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-      <ScorePanel players={players} deckSize={deckSize} onLeave={onLeave} />
-
-      <main
-        className="max-w-5xl mx-auto px-4 py-6 pb-28 relative"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onClearSelection();
-        }}
-      >
-        {myRole === "spectator" && (
-          <p className="mb-4 text-center text-xs text-white/30 uppercase tracking-widest">
-            Режим перегляду
-          </p>
-        )}
-
-        {/* Result popup */}
-        <AnimatePresence>
-          {setResult === "correct" && (
-            <motion.div
-              key="ok"
-              initial={{ opacity: 0, y: 16, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
-                         bg-green-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-green-500/40 whitespace-nowrap"
-            >
-              {lastSetBy ? `${lastSetBy.playerName} знайшов(ла) Сет!` : "SET!"}{" "}
-              🎉
-            </motion.div>
-          )}
-          {setResult === "incorrect" && (
-            <motion.div
-              key="no"
-              initial={{ opacity: 0, y: 16, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
-                         bg-red-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-red-500/40"
-            >
-              Не Сет ❌
-            </motion.div>
-          )}
-          {roundNotif === "skipped" && (
-            <motion.div
-              key="skipped"
-              initial={{ opacity: 0, y: 16, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
-                         bg-amber-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-amber-500/40 whitespace-nowrap"
-            >
-              Ніхто не вгадав — новий раунд 🔄
-            </motion.div>
-          )}
-          {roundNotif === "cards_added" && (
-            <motion.div
-              key="cards_added"
-              initial={{ opacity: 0, y: 16, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className="absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none
-                         bg-sky-500 text-white font-black text-base px-6 py-2 rounded-full
-                         shadow-xl shadow-sky-500/40 whitespace-nowrap"
-            >
-              додано 3 карти ⏱️
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Card grid */}
-        <motion.div
-          layout
-          className="grid grid-cols-3 sm:grid-cols-4 gap-3"
-          style={{ perspective: "1200px" }}
-        >
-          {/* popLayout removes exiting cards from the grid flow immediately,
-              keeping the row count stable while exit animations play. */}
-          <AnimatePresence mode="popLayout">
-            {boardCards.map((card, i) => {
-              const isSelected = selectedCards.includes(card.id);
-              const isCorrect = isSelected && setResult === "correct";
-              const isIncorrect = isSelected && setResult === "incorrect";
-
-              return (
-                <motion.div
-                  key={card.id}
-                  layout
-                  initial={{ opacity: 0, rotateX: -80, scale: 0.82, y: 16 }}
-                  animate={{
-                    opacity: 1,
-                    rotateX: 0,
-                    y: 0,
-                    scale: isCorrect ? 1.1 : isSelected ? 1.06 : 1,
-                    filter: isCorrect
-                      ? "drop-shadow(0 0 12px rgb(74 222 128 / 0.9))"
-                      : "drop-shadow(0 0 0px transparent)",
-                    x: isIncorrect ? [0, -9, 9, -6, 6, -3, 3, 0] : 0,
-                  }}
-                  exit={{
-                    opacity: 0,
-                    scale: 0.6,
-                    y: -18,
-                    transition: { duration: 0.22 },
-                  }}
-                  transition={{
-                    rotateX: {
-                      type: "spring",
-                      stiffness: 310,
-                      damping: 24,
-                      delay: i * 0.04,
-                    },
-                    y: {
-                      type: "spring",
-                      stiffness: 310,
-                      damping: 24,
-                      delay: i * 0.04,
-                    },
-                    opacity: { duration: 0.25, delay: i * 0.04 },
-                    scale: { type: "spring", stiffness: 320, damping: 22 },
-                    filter: { duration: 0.2 },
-                    x: { duration: 0.38 },
-                  }}
-                >
-                  <Card
-                    {...card}
-                    isSelected={isSelected}
-                    isClickable={isInteractive}
-                    onClick={() => onCardClick(card.id)}
-                  />
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </motion.div>
-      </main>
-
-      {/* Fixed action bar */}
-      {(() => {
-        const urgent = actualTimeLeft !== null && actualTimeLeft < 30_000;
-        const timerStr =
-          actualTimeLeft !== null ? formatTimeLeft(actualTimeLeft) : null;
-        return (
-          <div className="fixed bottom-0 left-0 right-0 z-10 bg-slate-900/90 backdrop-blur-md border-t border-white/10">
-            <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-4">
-              {/* Left: room id + timer */}
-              <div className="flex items-center gap-4 flex-1">
-                <span className="text-white/30 font-mono text-base hidden sm:block">
-                  {roomId}
-                </span>
-                {timerStr && (
-                  <span
-                    className={`font-mono text-xl font-bold tabular-nums transition-colors ${urgent ? "text-orange-400" : "text-white/60"}`}
-                  >
-                    ⏱ {timerStr}
-                  </span>
-                )}
-              </div>
-
-              {myRole !== "spectator" && (
-                <>
-                  <p className="text-white/40 text-sm shrink-0 hidden sm:block">
-                    {isBlocked
-                      ? "Чекай на наступний раунд"
-                      : setResult === "correct"
-                        ? null
-                        : selectedCards.length === 3
-                          ? "ПКМ — скинути вибір"
-                          : selectedCards.length > 0
-                            ? `Вибрано: ${selectedCards.length} / 3`
-                            : "Вибери 3 картки"}
-                  </p>
-                  <motion.button
-                    whileHover={
-                      !isBlocked && selectedCards.length === 3 && !setResult
-                        ? { scale: 1.05 }
-                        : {}
-                    }
-                    whileTap={
-                      !isBlocked && selectedCards.length === 3 && !setResult
-                        ? { scale: 0.95 }
-                        : {}
-                    }
-                    onClick={!isBlocked ? onSetSubmit : undefined}
-                    disabled={
-                      isBlocked || selectedCards.length !== 3 || !!setResult
-                    }
-                    className={[
-                      "shrink-0 px-4 sm:px-8 py-2.5 rounded-xl font-black text-lg transition-all",
-                      isBlocked
-                        ? "bg-red-500/15 border border-red-500/30 text-red-400/70 cursor-not-allowed"
-                        : "bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 disabled:opacity-25 disabled:cursor-not-allowed",
-                    ].join(" ")}
-                  >
-                    {isBlocked ? "🚫 Заблоковано" : "SET!"}
-                  </motion.button>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-    </div>
-  );
-}
-
 // ─── Root component ───────────────────────────────────────────────────────────
 
 export default function GameRoom() {
@@ -546,32 +242,26 @@ export default function GameRoom() {
   const [status, setStatus] = useState("loading"); // loading|waiting|playing|finished|error
   const [myRole, setMyRole] = useState(null);
   const [players, setPlayers] = useState([]);
-  const [boardCards, setBoardCards] = useState([]);
-  const [deckSize, setDeckSize] = useState(0);
-  const [selectedCards, setSelectedCards] = useState([]);
-  const [setResult, setSetResult] = useState(null); // null|'correct'|'incorrect'
-  const [lastSetBy, setLastSetBy] = useState(null);
   const [finalUsers, setFinalUsers] = useState([]);
   const [errorMsg, setErrorMsg] = useState(null);
-  const [isBlocked, setIsBlocked] = useState(false);
-  const [roundNotif, setRoundNotif] = useState(null); // null|'skipped'
-  const [roundTimerEndsAt, setRoundTimerEndsAt] = useState(null);
-  const [actualTimeLeft, setTimeLeft] = useState(null);
 
-  useEffect(() => {
-    // Якщо таймера немає — просто виходимо. БЕЗ setTimeLeft(null)!
-    if (!roundTimerEndsAt) return;
+  // Register SET socket listeners before emitting join_room below
+  const {
+    boardCards,
+    deckSize,
+    selectedCards,
+    setResult,
+    lastSetBy,
+    roundNotif,
+    isBlocked,
+    displayTimeLeft,
+    handleSetRoomJoined,
+    handleSetGameStarted,
+    handleCardClick,
+    handleSetSubmit,
+    handleClearSelection,
+  } = useSetGame({ socket, myRole, setPlayers });
 
-    const tick = () => setTimeLeft(Math.max(0, roundTimerEndsAt - Date.now()));
-
-    tick();
-    const id = setInterval(tick, 500);
-
-    return () => clearInterval(id);
-  }, [roundTimerEndsAt]);
-
-  const checkingRef = useRef(false);
-  const blockTimerRef = useRef(null);
   // True only after server confirms room_joined. Cleanup skips leave_room until
   // then, which prevents React StrictMode's test-unmount from evicting the user
   // before the async join response arrives.
@@ -584,19 +274,12 @@ export default function GameRoom() {
       return;
     }
 
-    function applyRoom(room) {
-      setStatus(room.status);
-      setPlayers(room.users);
-      setBoardCards(room.board ?? []);
-      setDeckSize(room.deckSize ?? 0);
-      if (room.roundTimerEndsAt) setRoundTimerEndsAt(room.roundTimerEndsAt);
-    }
-
     function onRoomJoined({ role, room }) {
       hasJoinedRef.current = true;
       setMyRole(role);
-      setIsBlocked((room.blockedPlayerIds ?? []).includes(socket.id));
-      applyRoom(room);
+      setStatus(room.status);
+      setPlayers(room.users);
+      handleSetRoomJoined(room, socket.id);
     }
     function onRoomUpdated({ users }) {
       setPlayers(users);
@@ -606,71 +289,9 @@ export default function GameRoom() {
     function onGameStarted({ room }) {
       const self = room.users.find((u) => u.id === socket.id);
       if (self) setMyRole(self.role);
-      setIsBlocked(false);
-      applyRoom(room);
-    }
-    function onBoardUpdated({
-      board,
-      users,
-      deckSize: ds,
-      lastSet,
-      roundTimerEndsAt: rte,
-    }) {
-      clearTimeout(blockTimerRef.current);
-      setBoardCards(board);
-      setPlayers(users);
-      setDeckSize(ds);
-      setLastSetBy(lastSet ?? null);
-      setSetResult("correct");
-      setIsBlocked(false);
-      setRoundNotif(null);
-      if (rte) setRoundTimerEndsAt(rte);
-      checkingRef.current = false;
-      setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-        setLastSetBy(null);
-      }, 900);
-    }
-    function onSetInvalid() {
-      // Only fires for 'taken' (card grabbed by another player simultaneously)
-      setSetResult("incorrect");
-      checkingRef.current = false;
-      setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-      }, 700);
-    }
-    function onSetBlocked() {
-      checkingRef.current = false;
-      setSetResult("incorrect");
-      blockTimerRef.current = setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-        setIsBlocked(true);
-      }, 700);
-    }
-    function onCardsAdded({ board, deckSize: ds, roundTimerEndsAt: rte }) {
-      clearTimeout(blockTimerRef.current);
-      setIsBlocked(false);
-      setBoardCards(board);
-      setDeckSize(ds);
-      setSelectedCards([]);
-      setSetResult(null);
-      setRoundNotif("cards_added");
-      if (rte) setRoundTimerEndsAt(rte);
-      setTimeout(() => setRoundNotif(null), 2500);
-    }
-    function onRoundSkipped({ room }) {
-      clearTimeout(blockTimerRef.current);
-      setIsBlocked(false);
-      setBoardCards(room.board ?? []);
-      setDeckSize(room.deckSize ?? 0);
+      setStatus(room.status);
       setPlayers(room.users);
-      setSelectedCards([]);
-      setSetResult(null);
-      setRoundNotif("skipped");
-      setTimeout(() => setRoundNotif(null), 1800);
+      handleSetGameStarted(room);
     }
     function onGameOver({ users }) {
       setFinalUsers(users);
@@ -684,11 +305,6 @@ export default function GameRoom() {
     socket.on("room_joined", onRoomJoined);
     socket.on("room_updated", onRoomUpdated);
     socket.on("game_started", onGameStarted);
-    socket.on("board_updated", onBoardUpdated);
-    socket.on("set_invalid", onSetInvalid);
-    socket.on("set_blocked", onSetBlocked);
-    socket.on("cards_added", onCardsAdded);
-    socket.on("round_skipped", onRoundSkipped);
     socket.on("game_over", onGameOver);
     socket.on("error", onError);
 
@@ -698,11 +314,6 @@ export default function GameRoom() {
       socket.off("room_joined", onRoomJoined);
       socket.off("room_updated", onRoomUpdated);
       socket.off("game_started", onGameStarted);
-      socket.off("board_updated", onBoardUpdated);
-      socket.off("set_invalid", onSetInvalid);
-      socket.off("set_blocked", onSetBlocked);
-      socket.off("cards_added", onCardsAdded);
-      socket.off("round_skipped", onRoundSkipped);
       socket.off("game_over", onGameOver);
       socket.off("error", onError);
       if (hasJoinedRef.current) {
@@ -710,40 +321,11 @@ export default function GameRoom() {
         socket.emit("leave_room");
       }
     };
-  }, [roomId, playerName, navigate]);
+  }, [roomId, playerName, navigate, handleSetRoomJoined, handleSetGameStarted]);
 
   const handleStartGame = useCallback(() => {
     socket.emit("start_game");
   }, []);
-
-  const handleCardClick = useCallback(
-    (cardId) => {
-      if (isBlocked || myRole === "spectator" || setResult) return;
-      setSelectedCards((prev) => {
-        if (prev.includes(cardId)) return prev.filter((id) => id !== cardId);
-        if (prev.length >= 3) return prev;
-        return [...prev, cardId];
-      });
-    },
-    [isBlocked, myRole, setResult],
-  );
-
-  const handleSetSubmit = useCallback(() => {
-    if (
-      selectedCards.length !== 3 ||
-      checkingRef.current ||
-      isBlocked ||
-      setResult
-    )
-      return;
-    checkingRef.current = true;
-    socket.emit("check_set", { cardIds: selectedCards });
-  }, [selectedCards, isBlocked, setResult]);
-
-  const handleClearSelection = useCallback(() => {
-    if (setResult || isBlocked || selectedCards.length === 0) return;
-    setSelectedCards([]);
-  }, [setResult, isBlocked, selectedCards.length]);
 
   const handleLeave = useCallback(() => {
     hasJoinedRef.current = false;
@@ -771,10 +353,8 @@ export default function GameRoom() {
     );
   }
 
-  const displayTimeLeft = roundTimerEndsAt ? actualTimeLeft : null;
-
   return (
-    <GameView
+    <SetGameView
       roomId={roomId}
       players={players}
       boardCards={boardCards}
