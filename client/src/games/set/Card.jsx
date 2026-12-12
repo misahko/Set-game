@@ -85,9 +85,12 @@ export default function Card({
           ? "ring-4 ring-green-500 shadow-lg shadow-green-500/30"
           : "ring-0 ring-slate-200 shadow-sm",
         isClickable
-          ? `cursor-pointer  hover:ring-indigo-400 hover:shadow-lg hover:shadow-indigo-200/30 hover:-translate-y-0.5 ${!isSelected && "hover:ring-2 "}`
+          ? "cursor-pointer hover:ring-indigo-400 hover:shadow-lg hover:shadow-indigo-200/30 hover:-translate-y-0.5"
           : "cursor-default",
-      ].join(" ")}
+        isClickable && !isSelected && "hover:ring-2",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       {Array.from({ length: count }, (_, i) => (
         <ShapeSymbol

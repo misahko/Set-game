@@ -4,7 +4,15 @@ const express = require("express");
 const http = require("http");
 const path = require("path");
 const { Server } = require("socket.io");
-const { generateDeck, isSet, boardHasSet } = require("./gameLogic");
+const {
+  generateDeck,
+  dealInitialBoard,
+  areAllActivePlayersBlocked,
+  resolveAllBlocked,
+  evaluateSetClaim,
+  dealTimerCards,
+  rankPlayersByScore,
+} = require("../shared/games/set/index.js");
 
 // ── App setup ─────────────────────────────────────────────────────────────────
 
@@ -23,7 +31,7 @@ const io = new Server(server, {
 });
 
 if (isProd) {
-  const distDir = path.join(__dirname, "../dist");
+  const distDir = path.join(__dirname, "../client/dist");
   app.use(express.static(distDir));
   app.get("/health", (_, res) =>
     res.json({ status: "ok", rooms: rooms.size, uptime: process.uptime() }),
@@ -91,19 +99,17 @@ function roomSnapshot(room) {
   };
 }
 
-/**
- * If the current board has no valid set, draw 3 more cards from the deck
- * and repeat until a set exists or the deck is exhausted.
- * Returns true if a set still exists, false = game over.
- */
-function ensureSetOnBoard(room) {
-  while (!boardHasSet(room.board) && room.deck.length > 0) {
-    room.board.push(...room.deck.splice(0, 3));
-  }
-  return boardHasSet(room.board);
-}
+const ROUND_TIMEOUT_MS = Number(process.env.ROUND_TIMEOUT_MS ?? 3 * 60 * 1000);
 
-const ROUND_TIMEOUT_MS = 3 * 60 * 1000;
+function finishGame(room) {
+  room.status = "finished";
+  clearTimeout(room.roundTimer);
+  room.roundTimer = null;
+  room.roundTimerEndsAt = null;
+  io.to(room.id).emit("game_over", {
+    users: rankPlayersByScore(room.users),
+  });
+}
 
 /**
  * Starts (or restarts) a 3-minute inactivity timer for the room.
@@ -115,31 +121,36 @@ function startRoundTimer(room) {
   room.roundTimer = setTimeout(() => {
     if (room.status !== "playing") return;
 
-    if (room.deck.length > 0) {
-      room.board.push(...room.deck.splice(0, 3));
-      const gameStillOn = ensureSetOnBoard(room);
-      if (!gameStillOn) {
-        room.status = "finished";
-        io.to(room.id).emit("game_over", {
-          users: [...room.users].sort((a, b) => b.score - a.score),
-        });
-        console.log(`[${room.id}] game over (timer)`);
-        return;
-      }
+    const timerResult = dealTimerCards(room.board, room.deck);
+    room.board = timerResult.board;
+    room.deck = timerResult.deck;
+
+    if (timerResult.gameOver) {
+      finishGame(room);
+      console.log(`[${room.id}] game over (timer)`);
+      return;
     }
 
-    room.blockedPlayerIds = [];
+    room.blockedPlayerIds = timerResult.blockedPlayerIds;
     room.lastActivity = Date.now();
     startRoundTimer(room);
 
-    io.to(room.id).emit("cards_added", {
-      board: room.board,
-      deckSize: room.deck.length,
-      roundTimerEndsAt: room.roundTimerEndsAt,
-    });
-    console.log(
-      `[${room.id}] +3 cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`,
-    );
+    if (timerResult.cardsAdded > 0) {
+      io.to(room.id).emit("cards_added", {
+        board: room.board,
+        deckSize: room.deck.length,
+        roundTimerEndsAt: room.roundTimerEndsAt,
+      });
+      console.log(
+        `[${room.id}] +${timerResult.cardsAdded} cards (3 min timer), board=${room.board.length}, deck=${room.deck.length}`,
+      );
+    } else {
+      room.round++;
+      io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
+      console.log(
+        `[${room.id}] timer expired with empty deck — round skipped (${room.round})`,
+      );
+    }
   }, ROUND_TIMEOUT_MS);
 }
 
@@ -281,15 +292,14 @@ io.on("connection", (socket) => {
     ).length;
     if (activePlayers < 2) return;
 
-    const deck = generateDeck();
-    room.board = deck.splice(0, 12);
-    room.deck = deck;
+    const initial = dealInitialBoard(generateDeck());
+    room.board = initial.board;
+    room.deck = initial.deck;
     room.status = "playing";
-    room.blockedPlayerIds = [];
-    room.round = 1;
+    room.blockedPlayerIds = initial.blockedPlayerIds;
+    room.round = initial.round;
     room.lastActivity = Date.now();
 
-    ensureSetOnBoard(room);
     startRoundTimer(room);
 
     io.to(room.id).emit("game_started", { room: roomSnapshot(room) });
@@ -306,65 +316,52 @@ io.on("connection", (socket) => {
     const room = rooms.get(socket.data.roomId);
     if (!room || room.status !== "playing") return;
 
-    const user = room.users.find((u) => u.id === socket.id);
-    if (!user || user.role === "spectator") return;
-    if (!Array.isArray(cardIds) || cardIds.length !== 3) return;
-    if (room.blockedPlayerIds.includes(socket.id)) return;
+    const result = evaluateSetClaim(
+      {
+        board: room.board,
+        deck: room.deck,
+        users: room.users,
+        blockedPlayerIds: room.blockedPlayerIds,
+        round: room.round,
+      },
+      { playerId: socket.id, cardIds },
+    );
 
-    const cards = cardIds
-      .map((id) => room.board.find((c) => c.id === id))
-      .filter(Boolean);
+    if (result.outcome === "ignored") return;
 
-    if (cards.length !== 3) {
-      return socket.emit("set_invalid", { reason: "taken" });
+    if (result.outcome === "taken") {
+      return socket.emit("set_invalid", { reason: result.reason });
     }
 
-    if (!isSet(...cards)) {
-      room.blockedPlayerIds.push(socket.id);
-      socket.emit("set_blocked", { round: room.round });
+    if (result.outcome === "blocked") {
+      room.blockedPlayerIds = result.blockedPlayerIds;
+      socket.emit("set_blocked", { round: result.blockedRound });
+      return;
+    }
 
-      const activePlayers = room.users.filter(
-        (u) => u.role !== "spectator" && u.online !== false,
-      );
-      const allBlocked = activePlayers.every((u) =>
-        room.blockedPlayerIds.includes(u.id),
-      );
-
-      if (allBlocked) {
-        room.blockedPlayerIds = [];
-        room.round++;
-        room.lastActivity = Date.now();
-        const gameStillOn = ensureSetOnBoard(room);
-        if (!gameStillOn) {
-          room.status = "finished";
-          io.to(room.id).emit("game_over", {
-            users: [...room.users].sort((a, b) => b.score - a.score),
-          });
-          console.log(`[${room.id}] game over`);
-          return;
-        }
-        io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
-        console.log(`[${room.id}] round skipped — new round: ${room.round}`);
-      }
+    if (
+      result.outcome === "round_skipped" ||
+      result.outcome === "blocked_game_over"
+    ) {
+      socket.emit("set_blocked", { round: result.blockedRound });
+      completeBlockedRound(room, result);
       return;
     }
 
     // ── Valid set ─────────────────────────────────────────────────────────────
 
-    room.board = room.board.filter((c) => !cardIds.includes(c.id));
-    if (room.board.length < 12) room.board.push(...room.deck.splice(0, 3));
-    user.score++;
-    room.blockedPlayerIds = [];
-    room.round++;
+    room.board = result.board;
+    room.deck = result.deck;
+    for (const u of room.users) {
+      const updated = result.users.find((nu) => nu.id === u.id);
+      if (updated) u.score = updated.score;
+    }
+    room.blockedPlayerIds = result.blockedPlayerIds;
+    room.round = result.round;
     room.lastActivity = Date.now();
 
-    const gameStillOn = ensureSetOnBoard(room);
-
-    if (!gameStillOn) {
-      room.status = "finished";
-      io.to(room.id).emit("game_over", {
-        users: [...room.users].sort((a, b) => b.score - a.score),
-      });
+    if (result.gameOver) {
+      finishGame(room);
       console.log(`[${room.id}] game over`);
       return;
     }
@@ -377,10 +374,7 @@ io.on("connection", (socket) => {
       deckSize: room.deck.length,
       round: room.round,
       roundTimerEndsAt: room.roundTimerEndsAt,
-      lastSet: {
-        playerId: socket.id,
-        playerName: user.name,
-      },
+      lastSet: result.lastSet,
     });
   });
 
@@ -432,6 +426,7 @@ io.on("connection", (socket) => {
           evictUser(room, user);
         }, 60_000),
       );
+      applyAllBlockedIfNeeded(room);
     } else {
       // No persistent ID — evict immediately (legacy behaviour)
       evictUser(room, user);
@@ -488,11 +483,7 @@ function evictUser(room, user) {
   if (room.status === "playing") {
     const activePlayers = room.users.filter((u) => u.role !== "spectator");
     if (activePlayers.length < 2) {
-      room.status = "finished";
-      clearTimeout(room.roundTimer);
-      io.to(room.id).emit("game_over", {
-        users: [...room.users].sort((a, b) => b.score - a.score),
-      });
+      finishGame(room);
       console.log(
         `[${room.id}] game over — only ${activePlayers.length} active player(s) left`,
       );
@@ -512,18 +503,52 @@ function evictUser(room, user) {
   }
 
   io.to(room.id).emit("room_updated", { users: room.users });
+  applyAllBlockedIfNeeded(room);
+}
+
+function completeBlockedRound(room, result) {
+  room.blockedPlayerIds = result.blockedPlayerIds;
+  room.round = result.round;
+  room.board = result.board;
+  room.deck = result.deck;
+  room.lastActivity = Date.now();
+
+  if (result.gameOver) {
+    finishGame(room);
+    console.log(`[${room.id}] game over`);
+    return;
+  }
+
+  startRoundTimer(room);
+  io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
+  console.log(`[${room.id}] round skipped — new round: ${room.round}`);
+}
+
+function applyAllBlockedIfNeeded(room) {
+  if (room.status !== "playing") return;
+  if (!areAllActivePlayersBlocked(room.users, room.blockedPlayerIds ?? [])) {
+    return;
+  }
+
+  const result = resolveAllBlocked({
+    board: room.board,
+    deck: room.deck,
+    users: room.users,
+    round: room.round,
+  });
+  completeBlockedRound(room, result);
 }
 
 // ── Stale-room cleanup (belt-and-suspenders) ──────────────────────────────────
 // Rooms where all players disconnected without an explicit leave_room event
 // (e.g. crash, browser kill) are caught here.  Runs every 30 minutes and
-// removes any room with no activity in the last 2 hours.
+// removes any room with no activity in the last hour.
 
-const TWO_HOURS = 60 * 60 * 1000;
+const STALE_ROOM_TTL_MS = 60 * 60 * 1000;
 
 setInterval(
   () => {
-    const cutoff = Date.now() - TWO_HOURS;
+    const cutoff = Date.now() - STALE_ROOM_TTL_MS;
     let removed = 0;
     for (const [id, room] of rooms) {
       if (room.lastActivity < cutoff) {
