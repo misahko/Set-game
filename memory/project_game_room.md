@@ -17,4 +17,4 @@ Key facts:
 - `board_updated` socket event → `setBoardCards(cards)` + `setSelectedCards([])` — Framer Motion handles the animation automatically
 - `framer-motion@12` installed; `<motion.div layout>` wraps each card in the 4-col grid
 - Card SVG shapes (oval, diamond, squiggle) use viewBox `0 0 80 40`; striped shading uses an SVG `<pattern>` with horizontal lines
-- `App.jsx` routes `/room/:roomId` to `GameRoom` (replaced the old `RoomPage`)
+- `App.jsx` routes `/room/:roomId` to `GameRoom`

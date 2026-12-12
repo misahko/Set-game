@@ -45,8 +45,6 @@ Full-stack multiplayer card game split into three top-level directories:
 - `/` → `client/src/pages/MainMenu.jsx`
 - `/room/:roomId` → `client/src/pages/GameRoom.jsx`
 
-> `client/src/pages/RoomPage.jsx` is an unused stub — `GameRoom.jsx` is the real game page.
-
 **SET game module**:
 - Rules: `shared/games/set/` (`gameLogic.js`, `rules.js`, `rules.test.js`, `index.js`).
 - Client UI & state hook: `client/src/games/set/` (`Card.jsx`, `ScorePanel.jsx`, `SetGameView.jsx`, `useSetGame.js`, `howToPlay.js`).
