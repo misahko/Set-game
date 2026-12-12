@@ -101,6 +101,16 @@ function roomSnapshot(room) {
 
 const ROUND_TIMEOUT_MS = Number(process.env.ROUND_TIMEOUT_MS ?? 3 * 60 * 1000);
 
+function finishGame(room) {
+  room.status = "finished";
+  clearTimeout(room.roundTimer);
+  room.roundTimer = null;
+  room.roundTimerEndsAt = null;
+  io.to(room.id).emit("game_over", {
+    users: rankPlayersByScore(room.users),
+  });
+}
+
 /**
  * Starts (or restarts) a 3-minute inactivity timer for the room.
  * If nobody finds a set in time, 3 cards are added and all players are unblocked.
@@ -116,10 +126,7 @@ function startRoundTimer(room) {
     room.deck = timerResult.deck;
 
     if (timerResult.gameOver) {
-      room.status = "finished";
-      io.to(room.id).emit("game_over", {
-        users: rankPlayersByScore(room.users),
-      });
+      finishGame(room);
       console.log(`[${room.id}] game over (timer)`);
       return;
     }
@@ -346,10 +353,7 @@ io.on("connection", (socket) => {
     room.lastActivity = Date.now();
 
     if (result.gameOver) {
-      room.status = "finished";
-      io.to(room.id).emit("game_over", {
-        users: rankPlayersByScore(room.users),
-      });
+      finishGame(room);
       console.log(`[${room.id}] game over`);
       return;
     }
@@ -471,11 +475,7 @@ function evictUser(room, user) {
   if (room.status === "playing") {
     const activePlayers = room.users.filter((u) => u.role !== "spectator");
     if (activePlayers.length < 2) {
-      room.status = "finished";
-      clearTimeout(room.roundTimer);
-      io.to(room.id).emit("game_over", {
-        users: rankPlayersByScore(room.users),
-      });
+      finishGame(room);
       console.log(
         `[${room.id}] game over — only ${activePlayers.length} active player(s) left`,
       );
@@ -506,10 +506,7 @@ function completeBlockedRound(room, result) {
   room.lastActivity = Date.now();
 
   if (result.gameOver) {
-    room.status = "finished";
-    io.to(room.id).emit("game_over", {
-      users: rankPlayersByScore(room.users),
-    });
+    finishGame(room);
     console.log(`[${room.id}] game over`);
     return;
   }
