@@ -1,11 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import socket from "../socket";
 import { getPlayerId } from "../utils/playerId";
-import { HOW_TO_PLAY } from "../games/set/howToPlay";
-import SetGameView from "../games/set/SetGameView";
-import { useSetGame } from "../games/set/useSetGame";
+import { getClientGame } from "../games/registry";
 
 const NAME_KEY = "set_player_name";
 
@@ -48,8 +46,8 @@ function ErrorScreen({ message, onBack }) {
   );
 }
 
-function GameOverScreen({ users, onBack }) {
-  const rankedUsers = users.filter((u) => u.role !== "spectator");
+function GameOverScreen({ results, onBack }) {
+  const rankedUsers = results.filter((u) => u.role !== "spectator");
   const medals = ["🥇", "🥈", "🥉"];
   const winner = rankedUsers[0];
   return (
@@ -114,7 +112,17 @@ function RoleBadge({ role }) {
   );
 }
 
-function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
+function LobbyView({
+  roomId,
+  players,
+  myRole,
+  minPlayers,
+  howToPlay,
+  onStartGame,
+  onLeave,
+}) {
+  const activeCount = players.filter((p) => p.role !== "spectator").length;
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
@@ -155,31 +163,35 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
             </ul>
           </div>
 
-          <div className="border-t border-white/10" />
+          {howToPlay.length > 0 && (
+            <>
+              <div className="border-t border-white/10" />
 
-          {/* How to play */}
-          <div>
-            <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
-              Як грати
-            </h2>
-            <div className="flex flex-col gap-3">
-              {HOW_TO_PLAY.map(({ icon, title, text }) => (
-                <div key={title} className="flex gap-3">
-                  <span className="text-lg leading-tight shrink-0 mt-0.5">
-                    {icon}
-                  </span>
-                  <div>
-                    <p className="text-white/70 text-sm font-semibold leading-tight">
-                      {title}
-                    </p>
-                    <p className="text-white/40 text-xs mt-0.5 leading-relaxed">
-                      {text}
-                    </p>
-                  </div>
+              {/* How to play */}
+              <div>
+                <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
+                  Як грати
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {howToPlay.map(({ icon, title, text }) => (
+                    <div key={title} className="flex gap-3">
+                      <span className="text-lg leading-tight shrink-0 mt-0.5">
+                        {icon}
+                      </span>
+                      <div>
+                        <p className="text-white/70 text-sm font-semibold leading-tight">
+                          {title}
+                        </p>
+                        <p className="text-white/40 text-xs mt-0.5 leading-relaxed">
+                          {text}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
+            </>
+          )}
 
           <div className="border-t border-white/10" />
 
@@ -190,16 +202,14 @@ function LobbyView({ roomId, players, myRole, onStartGame, onLeave }) {
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={onStartGame}
-                disabled={
-                  players.filter((p) => p.role !== "spectator").length < 2
-                }
+                disabled={activeCount < minPlayers}
                 className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors disabled:opacity-50"
               >
                 Почати гру
               </motion.button>
-              {players.filter((p) => p.role !== "spectator").length < 2 && (
+              {activeCount < minPlayers && (
                 <p className="text-center text-xs text-white/30">
-                  Потрібно мінімум 2 гравці
+                  Потрібно мінімум {minPlayers} гравці
                 </p>
               )}
             </div>
@@ -241,33 +251,32 @@ export default function GameRoom() {
   const navigate = useNavigate();
 
   const [status, setStatus] = useState("loading"); // loading|waiting|playing|finished|error
+  const [gameId, setGameId] = useState(null);
   const [myRole, setMyRole] = useState(null);
   const [players, setPlayers] = useState([]);
-  const [finalUsers, setFinalUsers] = useState([]);
+  const [minPlayers, setMinPlayers] = useState(2);
+  const [gameView, setGameView] = useState(null);
+  const [finalResults, setFinalResults] = useState([]);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  // Register SET socket listeners before emitting join_room below
-  const {
-    boardCards,
-    deckSize,
-    selectedCards,
-    setResult,
-    lastSetBy,
-    roundNotif,
-    isBlocked,
-    displayTimeLeft,
-    handleSetRoomJoined,
-    handleSetGameStarted,
-    handleCardClick,
-    handleSetSubmit,
-    handleClearSelection,
-  } = useSetGame({ socket, myRole, setPlayers });
-
+  const selfIdRef = useRef(null);
+  const listenersRef = useRef(new Set());
   // True only after server confirms room_joined. Cleanup skips leave_room until
   // then, which prevents React StrictMode's test-unmount from evicting the user
   // before the async join response arrives.
   const hasJoinedRef = useRef(false);
   const playerName = localStorage.getItem(NAME_KEY) ?? "";
+
+  const subscribeGameEvents = useCallback((listener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const sendMove = useCallback((move) => {
+    socket.emit("game_move", move);
+  }, []);
 
   useEffect(() => {
     if (!playerName) {
@@ -275,29 +284,52 @@ export default function GameRoom() {
       return;
     }
 
-    function onRoomJoined({ role, room }) {
+    function onRoomJoined({ selfId, role, room }) {
       hasJoinedRef.current = true;
+      selfIdRef.current = selfId;
+      setGameId(room.gameId);
       setMyRole(role);
       setStatus(room.status);
       setPlayers(room.users);
-      handleSetRoomJoined(room, socket.id);
+      setMinPlayers(room.minPlayers ?? 2);
+      setGameView(room.view ?? null);
     }
+
     function onRoomUpdated({ users }) {
       setPlayers(users);
-      const self = users.find((u) => u.id === socket.id);
+      const self = users.find((u) => u.id === selfIdRef.current);
       if (self) setMyRole(self.role);
     }
+
     function onGameStarted({ room }) {
-      const self = room.users.find((u) => u.id === socket.id);
+      const self = room.users.find((u) => u.id === selfIdRef.current);
       if (self) setMyRole(self.role);
+      setGameId(room.gameId);
       setStatus(room.status);
       setPlayers(room.users);
-      handleSetGameStarted(room);
+      setGameView(room.view ?? null);
     }
-    function onGameOver({ users }) {
-      setFinalUsers(users);
+
+    function onGameStateUpdated(payload) {
+      setPlayers(payload.users);
+      setGameView(payload.view ?? null);
+      for (const listener of listenersRef.current) {
+        listener.onStateUpdated?.(payload);
+      }
+    }
+
+    function onGameMoveRejected(payload) {
+      if (payload.view) setGameView(payload.view);
+      for (const listener of listenersRef.current) {
+        listener.onMoveRejected?.(payload);
+      }
+    }
+
+    function onGameOver({ results }) {
+      setFinalResults(results ?? []);
       setStatus("finished");
     }
+
     function onError({ message }) {
       setErrorMsg(message);
       setStatus("error");
@@ -306,6 +338,8 @@ export default function GameRoom() {
     socket.on("room_joined", onRoomJoined);
     socket.on("room_updated", onRoomUpdated);
     socket.on("game_started", onGameStarted);
+    socket.on("game_state_updated", onGameStateUpdated);
+    socket.on("game_move_rejected", onGameMoveRejected);
     socket.on("game_over", onGameOver);
     socket.on("error", onError);
 
@@ -315,6 +349,8 @@ export default function GameRoom() {
       socket.off("room_joined", onRoomJoined);
       socket.off("room_updated", onRoomUpdated);
       socket.off("game_started", onGameStarted);
+      socket.off("game_state_updated", onGameStateUpdated);
+      socket.off("game_move_rejected", onGameMoveRejected);
       socket.off("game_over", onGameOver);
       socket.off("error", onError);
       if (hasJoinedRef.current) {
@@ -322,7 +358,7 @@ export default function GameRoom() {
         socket.emit("leave_room");
       }
     };
-  }, [roomId, playerName, navigate, handleSetRoomJoined, handleSetGameStarted]);
+  }, [roomId, playerName, navigate]);
 
   const handleStartGame = useCallback(() => {
     socket.emit("start_game");
@@ -340,7 +376,9 @@ export default function GameRoom() {
   if (status === "error")
     return <ErrorScreen message={errorMsg} onBack={() => navigate("/")} />;
   if (status === "finished")
-    return <GameOverScreen users={finalUsers} onBack={() => navigate("/")} />;
+    return <GameOverScreen results={finalResults} onBack={() => navigate("/")} />;
+
+  const gameEntry = getClientGame(gameId);
 
   if (status === "waiting") {
     return (
@@ -348,29 +386,36 @@ export default function GameRoom() {
         roomId={roomId}
         players={players}
         myRole={myRole}
+        minPlayers={minPlayers}
+        howToPlay={gameEntry?.howToPlay ?? []}
         onStartGame={handleStartGame}
         onLeave={handleLeave}
       />
     );
   }
 
+  if (!gameEntry) {
+    return (
+      <ErrorScreen
+        message={`Гру "${gameId ?? ""}" не підтримано клієнтом.`}
+        onBack={() => navigate("/")}
+      />
+    );
+  }
+
+  const GameComponent = gameEntry.Component;
+
   return (
-    <SetGameView
-      roomId={roomId}
-      players={players}
-      boardCards={boardCards}
-      deckSize={deckSize}
-      actualTimeLeft={displayTimeLeft}
-      selectedCards={selectedCards}
-      setResult={setResult}
-      lastSetBy={lastSetBy}
-      roundNotif={roundNotif}
-      myRole={myRole}
-      isBlocked={isBlocked}
-      onCardClick={handleCardClick}
-      onSetSubmit={handleSetSubmit}
-      onLeave={handleLeave}
-      onClearSelection={handleClearSelection}
-    />
+    <Suspense fallback={<LoadingScreen />}>
+      <GameComponent
+        roomId={roomId}
+        players={players}
+        myRole={myRole}
+        view={gameView}
+        sendMove={sendMove}
+        subscribeGameEvents={subscribeGameEvents}
+        onLeave={handleLeave}
+      />
+    </Suspense>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import socket          from '../socket'
 import { getPlayerId }  from '../utils/playerId'
+import { CLIENT_GAME_LIST, DEFAULT_GAME_ID } from '../games/registry'
 import PlayerNameInput  from '../components/PlayerNameInput'
 import CreateRoomSection from '../components/CreateRoomSection'
 import JoinRoomSection   from '../components/JoinRoomSection'
@@ -12,10 +13,11 @@ const NAME_KEY = 'set_player_name'
 export default function MainMenu() {
   const navigate = useNavigate()
 
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
-  const [rooms,      setRooms]      = useState([])
-  const [loading,    setLoading]    = useState(false)
-  const [error,      setError]      = useState(null)
+  const [playerName,     setPlayerName]     = useState(() => localStorage.getItem(NAME_KEY) ?? '')
+  const [selectedGameId, setSelectedGameId] = useState(DEFAULT_GAME_ID)
+  const [rooms,          setRooms]          = useState([])
+  const [loading,        setLoading]        = useState(false)
+  const [error,          setError]          = useState(null)
 
   const isReady = playerName.trim().length > 0
 
@@ -56,7 +58,11 @@ export default function MainMenu() {
   function handleCreate() {
     setError(null)
     setLoading(true)
-    socket.emit('create_room', { playerName: playerName.trim(), playerId: getPlayerId() })
+    socket.emit('create_room', {
+      gameId: selectedGameId,
+      playerName: playerName.trim(),
+      playerId: getPlayerId(),
+    })
   }
 
   function handleJoin(roomId) {
@@ -104,6 +110,9 @@ export default function MainMenu() {
           <div className="border-t border-white/10" />
 
           <CreateRoomSection
+            games={CLIENT_GAME_LIST}
+            selectedGameId={selectedGameId}
+            onSelectGame={setSelectedGameId}
             disabled={!isReady}
             loading={loading}
             onCreate={handleCreate}

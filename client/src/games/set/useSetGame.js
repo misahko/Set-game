@@ -1,19 +1,20 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { SET_SIZE } from "@shared/games/set/index.js";
 
-export function useSetGame({ socket, myRole, setPlayers }) {
-  const [boardCards, setBoardCards] = useState([]);
-  const [deckSize, setDeckSize] = useState(0);
+export function useSetGame({ view, myRole, sendMove, subscribeGameEvents }) {
   const [selectedCards, setSelectedCards] = useState([]);
   const [setResult, setSetResult] = useState(null); // null|'correct'|'incorrect'
   const [lastSetBy, setLastSetBy] = useState(null);
-  const [isBlocked, setIsBlocked] = useState(false);
   const [roundNotif, setRoundNotif] = useState(null); // null|'skipped'|'cards_added'
-  const [roundTimerEndsAt, setRoundTimerEndsAt] = useState(null);
   const [actualTimeLeft, setTimeLeft] = useState(null);
 
   const checkingRef = useRef(false);
   const blockTimerRef = useRef(null);
+
+  const boardCards = view?.board ?? [];
+  const deckSize = view?.deckSize ?? 0;
+  const roundTimerEndsAt = view?.roundTimerEndsAt ?? null;
+  const isBlocked = Boolean(view?.isBlocked) && setResult !== "incorrect";
 
   useEffect(() => {
     // Якщо таймера немає — просто виходимо. БЕЗ setTimeLeft(null)!
@@ -27,112 +28,59 @@ export function useSetGame({ socket, myRole, setPlayers }) {
     return () => clearInterval(id);
   }, [roundTimerEndsAt]);
 
-  const applySetRoom = useCallback((room) => {
-    setBoardCards(room.board ?? []);
-    setDeckSize(room.deckSize ?? 0);
-    if (room.roundTimerEndsAt) setRoundTimerEndsAt(room.roundTimerEndsAt);
-  }, []);
-
-  const handleSetRoomJoined = useCallback(
-    (room, socketId) => {
-      setIsBlocked((room.blockedPlayerIds ?? []).includes(socketId));
-      applySetRoom(room);
-    },
-    [applySetRoom],
-  );
-
-  const handleSetGameStarted = useCallback(
-    (room) => {
-      setIsBlocked(false);
-      applySetRoom(room);
-    },
-    [applySetRoom],
-  );
-
   useEffect(() => {
-    function onBoardUpdated({
-      board,
-      users,
-      deckSize: ds,
-      lastSet,
-      roundTimerEndsAt: rte,
-    }) {
-      clearTimeout(blockTimerRef.current);
-      setBoardCards(board);
-      setPlayers(users);
-      setDeckSize(ds);
-      setLastSetBy(lastSet ?? null);
-      setSetResult("correct");
-      setIsBlocked(false);
-      setRoundNotif(null);
-      if (rte) setRoundTimerEndsAt(rte);
-      checkingRef.current = false;
-      setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-        setLastSetBy(null);
-      }, 900);
-    }
+    return subscribeGameEvents({
+      onStateUpdated({ event }) {
+        if (!event) return;
 
-    function onSetInvalid() {
-      // Only fires for 'taken' (card grabbed by another player simultaneously)
-      setSetResult("incorrect");
-      checkingRef.current = false;
-      setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-      }, 700);
-    }
+        if (event.type === "set_found") {
+          clearTimeout(blockTimerRef.current);
+          setLastSetBy({
+            playerId: event.playerId,
+            playerName: event.playerName,
+          });
+          setSetResult("correct");
+          setRoundNotif(null);
+          checkingRef.current = false;
+          setTimeout(() => {
+            setSelectedCards([]);
+            setSetResult(null);
+            setLastSetBy(null);
+          }, 900);
+          return;
+        }
 
-    function onSetBlocked() {
-      checkingRef.current = false;
-      setSetResult("incorrect");
-      blockTimerRef.current = setTimeout(() => {
-        setSelectedCards([]);
-        setSetResult(null);
-        setIsBlocked(true);
-      }, 700);
-    }
+        if (event.type === "cards_added") {
+          clearTimeout(blockTimerRef.current);
+          setSelectedCards([]);
+          setSetResult(null);
+          setRoundNotif("cards_added");
+          setTimeout(() => setRoundNotif(null), 2500);
+          return;
+        }
 
-    function onCardsAdded({ board, deckSize: ds, roundTimerEndsAt: rte }) {
-      clearTimeout(blockTimerRef.current);
-      setIsBlocked(false);
-      setBoardCards(board);
-      setDeckSize(ds);
-      setSelectedCards([]);
-      setSetResult(null);
-      setRoundNotif("cards_added");
-      if (rte) setRoundTimerEndsAt(rte);
-      setTimeout(() => setRoundNotif(null), 2500);
-    }
+        if (event.type === "round_skipped") {
+          clearTimeout(blockTimerRef.current);
+          setSelectedCards([]);
+          setSetResult(null);
+          setRoundNotif("skipped");
+          setTimeout(() => setRoundNotif(null), 1800);
+        }
+      },
 
-    function onRoundSkipped({ room }) {
-      clearTimeout(blockTimerRef.current);
-      setIsBlocked(false);
-      setBoardCards(room.board ?? []);
-      setDeckSize(room.deckSize ?? 0);
-      setPlayers(room.users);
-      setSelectedCards([]);
-      setSetResult(null);
-      setRoundNotif("skipped");
-      if (room.roundTimerEndsAt) setRoundTimerEndsAt(room.roundTimerEndsAt);
-      setTimeout(() => setRoundNotif(null), 1800);
-    }
-
-    socket.on("board_updated", onBoardUpdated);
-    socket.on("set_invalid", onSetInvalid);
-    socket.on("set_blocked", onSetBlocked);
-    socket.on("cards_added", onCardsAdded);
-    socket.on("round_skipped", onRoundSkipped);
-
-    return () => {
-      socket.off("board_updated", onBoardUpdated);
-      socket.off("set_invalid", onSetInvalid);
-      socket.off("set_blocked", onSetBlocked);
-      socket.off("cards_added", onCardsAdded);
-      socket.off("round_skipped", onRoundSkipped);
-    };
-  }, [socket, setPlayers]);
+      onMoveRejected({ reason }) {
+        checkingRef.current = false;
+        if (reason === "wrong_move" || reason === "taken" || reason === "stale_round") {
+          setSetResult("incorrect");
+          clearTimeout(blockTimerRef.current);
+          blockTimerRef.current = setTimeout(() => {
+            setSelectedCards([]);
+            setSetResult(null);
+          }, 700);
+        }
+      },
+    });
+  }, [subscribeGameEvents]);
 
   const handleCardClick = useCallback(
     (cardId) => {
@@ -155,8 +103,8 @@ export function useSetGame({ socket, myRole, setPlayers }) {
     )
       return;
     checkingRef.current = true;
-    socket.emit("check_set", { cardIds: selectedCards });
-  }, [socket, selectedCards, isBlocked, setResult]);
+    sendMove({ cardIds: selectedCards });
+  }, [sendMove, selectedCards, isBlocked, setResult]);
 
   const handleClearSelection = useCallback(() => {
     if (setResult || isBlocked || selectedCards.length === 0) return;
@@ -174,8 +122,6 @@ export function useSetGame({ socket, myRole, setPlayers }) {
     roundNotif,
     isBlocked,
     displayTimeLeft,
-    handleSetRoomJoined,
-    handleSetGameStarted,
     handleCardClick,
     handleSetSubmit,
     handleClearSelection,

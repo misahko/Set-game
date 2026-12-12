@@ -5,7 +5,8 @@
   "type": "module",
   "main": "./games/set/index.js",
   "exports": {
-    "./games/set": "./games/set/index.js"
+    "./games/set": "./games/set/index.js",
+    "./games/registry": "./games/registry.js"
   },
   "scripts": {
     "test": "node --test"

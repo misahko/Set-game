@@ -13,7 +13,14 @@ function RoomRow({ room, disabled, onJoin }) {
         <span className="text-white font-medium">
           {room.adminName ? `Кімната ${room.adminName}` : 'Кімната'}
         </span>
-        <span className="text-sm text-indigo-300/70 font-mono tracking-widest">#{room.id}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-indigo-300/70 font-mono tracking-widest">#{room.id}</span>
+          {room.gameName && (
+            <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-indigo-200/80 font-medium">
+              {room.gameName}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="flex items-center gap-4">

@@ -11,6 +11,6 @@
     "build": "bun run --cwd client build",
     "preview": "bun run --cwd client preview",
     "lint": "bun run --cwd client lint",
-    "test": "npm --prefix shared test"
+    "test": "npm --prefix shared test && npm --prefix server test"
   }
 }
