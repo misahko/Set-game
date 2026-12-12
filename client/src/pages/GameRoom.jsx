@@ -1,10 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import socket from "../socket";
 import { getPlayerId } from "../utils/playerId";
-import { HOW_TO_PLAY } from "../games/set/howToPlay";
-import SetGameScreen from "../games/set/SetGameScreen";
+import { getClientGame } from "../games/registry";
 
 const NAME_KEY = "set_player_name";
 
@@ -164,31 +163,35 @@ function LobbyView({
             </ul>
           </div>
 
-          <div className="border-t border-white/10" />
+          {howToPlay.length > 0 && (
+            <>
+              <div className="border-t border-white/10" />
 
-          {/* How to play */}
-          <div>
-            <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
-              Як грати
-            </h2>
-            <div className="flex flex-col gap-3">
-              {howToPlay.map(({ icon, title, text }) => (
-                <div key={title} className="flex gap-3">
-                  <span className="text-lg leading-tight shrink-0 mt-0.5">
-                    {icon}
-                  </span>
-                  <div>
-                    <p className="text-white/70 text-sm font-semibold leading-tight">
-                      {title}
-                    </p>
-                    <p className="text-white/40 text-xs mt-0.5 leading-relaxed">
-                      {text}
-                    </p>
-                  </div>
+              {/* How to play */}
+              <div>
+                <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
+                  Як грати
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {howToPlay.map(({ icon, title, text }) => (
+                    <div key={title} className="flex gap-3">
+                      <span className="text-lg leading-tight shrink-0 mt-0.5">
+                        {icon}
+                      </span>
+                      <div>
+                        <p className="text-white/70 text-sm font-semibold leading-tight">
+                          {title}
+                        </p>
+                        <p className="text-white/40 text-xs mt-0.5 leading-relaxed">
+                          {text}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
+            </>
+          )}
 
           <div className="border-t border-white/10" />
 
@@ -248,6 +251,7 @@ export default function GameRoom() {
   const navigate = useNavigate();
 
   const [status, setStatus] = useState("loading"); // loading|waiting|playing|finished|error
+  const [gameId, setGameId] = useState(null);
   const [myRole, setMyRole] = useState(null);
   const [players, setPlayers] = useState([]);
   const [minPlayers, setMinPlayers] = useState(2);
@@ -283,6 +287,7 @@ export default function GameRoom() {
     function onRoomJoined({ selfId, role, room }) {
       hasJoinedRef.current = true;
       selfIdRef.current = selfId;
+      setGameId(room.gameId);
       setMyRole(role);
       setStatus(room.status);
       setPlayers(room.users);
@@ -299,6 +304,7 @@ export default function GameRoom() {
     function onGameStarted({ room }) {
       const self = room.users.find((u) => u.id === selfIdRef.current);
       if (self) setMyRole(self.role);
+      setGameId(room.gameId);
       setStatus(room.status);
       setPlayers(room.users);
       setGameView(room.view ?? null);
@@ -372,6 +378,8 @@ export default function GameRoom() {
   if (status === "finished")
     return <GameOverScreen results={finalResults} onBack={() => navigate("/")} />;
 
+  const gameEntry = getClientGame(gameId);
+
   if (status === "waiting") {
     return (
       <LobbyView
@@ -379,22 +387,35 @@ export default function GameRoom() {
         players={players}
         myRole={myRole}
         minPlayers={minPlayers}
-        howToPlay={HOW_TO_PLAY}
+        howToPlay={gameEntry?.howToPlay ?? []}
         onStartGame={handleStartGame}
         onLeave={handleLeave}
       />
     );
   }
 
+  if (!gameEntry) {
+    return (
+      <ErrorScreen
+        message={`Гру "${gameId ?? ""}" не підтримано клієнтом.`}
+        onBack={() => navigate("/")}
+      />
+    );
+  }
+
+  const GameComponent = gameEntry.Component;
+
   return (
-    <SetGameScreen
-      roomId={roomId}
-      players={players}
-      myRole={myRole}
-      view={gameView}
-      sendMove={sendMove}
-      subscribeGameEvents={subscribeGameEvents}
-      onLeave={handleLeave}
-    />
+    <Suspense fallback={<LoadingScreen />}>
+      <GameComponent
+        roomId={roomId}
+        players={players}
+        myRole={myRole}
+        view={gameView}
+        sendMove={sendMove}
+        subscribeGameEvents={subscribeGameEvents}
+        onLeave={handleLeave}
+      />
+    </Suspense>
   );
 }
