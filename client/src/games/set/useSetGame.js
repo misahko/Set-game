@@ -115,6 +115,7 @@ export function useSetGame({ socket, myRole, setPlayers }) {
       setSelectedCards([]);
       setSetResult(null);
       setRoundNotif("skipped");
+      if (room.roundTimerEndsAt) setRoundTimerEndsAt(room.roundTimerEndsAt);
       setTimeout(() => setRoundNotif(null), 1800);
     }
 

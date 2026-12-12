@@ -99,7 +99,7 @@ function roomSnapshot(room) {
   };
 }
 
-const ROUND_TIMEOUT_MS = 3 * 60 * 1000;
+const ROUND_TIMEOUT_MS = Number(process.env.ROUND_TIMEOUT_MS ?? 3 * 60 * 1000);
 
 /**
  * Starts (or restarts) a 3-minute inactivity timer for the room.
@@ -329,23 +329,7 @@ io.on("connection", (socket) => {
       result.outcome === "blocked_game_over"
     ) {
       socket.emit("set_blocked", { round: result.blockedRound });
-      room.blockedPlayerIds = result.blockedPlayerIds;
-      room.round = result.round;
-      room.board = result.board;
-      room.deck = result.deck;
-      room.lastActivity = Date.now();
-
-      if (result.gameOver) {
-        room.status = "finished";
-        io.to(room.id).emit("game_over", {
-          users: rankPlayersByScore(room.users),
-        });
-        console.log(`[${room.id}] game over`);
-        return;
-      }
-
-      io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
-      console.log(`[${room.id}] round skipped — new round: ${room.round}`);
+      completeBlockedRound(room, result);
       return;
     }
 
@@ -514,18 +498,7 @@ function evictUser(room, user) {
   applyAllBlockedIfNeeded(room);
 }
 
-function applyAllBlockedIfNeeded(room) {
-  if (room.status !== "playing") return;
-  if (!areAllActivePlayersBlocked(room.users, room.blockedPlayerIds ?? [])) {
-    return;
-  }
-
-  const result = resolveAllBlocked({
-    board: room.board,
-    deck: room.deck,
-    users: room.users,
-    round: room.round,
-  });
+function completeBlockedRound(room, result) {
   room.blockedPlayerIds = result.blockedPlayerIds;
   room.round = result.round;
   room.board = result.board;
@@ -541,8 +514,24 @@ function applyAllBlockedIfNeeded(room) {
     return;
   }
 
+  startRoundTimer(room);
   io.to(room.id).emit("round_skipped", { room: roomSnapshot(room) });
   console.log(`[${room.id}] round skipped — new round: ${room.round}`);
+}
+
+function applyAllBlockedIfNeeded(room) {
+  if (room.status !== "playing") return;
+  if (!areAllActivePlayersBlocked(room.users, room.blockedPlayerIds ?? [])) {
+    return;
+  }
+
+  const result = resolveAllBlocked({
+    board: room.board,
+    deck: room.deck,
+    users: room.users,
+    round: room.round,
+  });
+  completeBlockedRound(room, result);
 }
 
 // ── Stale-room cleanup (belt-and-suspenders) ──────────────────────────────────
