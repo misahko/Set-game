@@ -1,7 +1,9 @@
 import { setGameModule } from './set/index.js'
+import { dobbleGameModule } from './dobble/index.js'
 
 export const GAME_MODULES = Object.freeze({
   [setGameModule.id]: setGameModule,
+  [dobbleGameModule.id]: dobbleGameModule,
 })
 
 export const DEFAULT_GAME_ID = setGameModule.id
