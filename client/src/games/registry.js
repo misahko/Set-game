@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import { setGameModule } from "@shared/games/set/index.js";
+import { dobbleGameModule } from "@shared/games/dobble/index.js";
 
 export const CLIENT_GAMES = Object.freeze({
   [setGameModule.id]: {
@@ -10,6 +11,15 @@ export const CLIENT_GAMES = Object.freeze({
     maxPlayers: setGameModule.maxPlayers,
     howToPlay: setGameModule.howToPlay,
     Component: lazy(() => import("./set/SetGameScreen.jsx")),
+  },
+  [dobbleGameModule.id]: {
+    id: dobbleGameModule.id,
+    name: dobbleGameModule.name,
+    description: dobbleGameModule.description,
+    minPlayers: dobbleGameModule.minPlayers,
+    maxPlayers: dobbleGameModule.maxPlayers,
+    howToPlay: dobbleGameModule.howToPlay,
+    Component: lazy(() => import("./dobble/DobbleGameScreen.jsx")),
   },
 });
 
