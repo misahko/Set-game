@@ -1,21 +1,34 @@
-# SET — Multiplayer Card Game Platform
+# Multiplayer Card Game Platform (SET, Dobble & more)
 
-Real-time multiplayer web platform structured into `client/`, `server/`, and `shared/` around a game-agnostic **Room Core** and pluggable **Game Modules** (currently hosting **SET**).
+Real-time multiplayer web platform structured into `client/`, `server/`, and `shared/` around a game-agnostic **Room Core**, pluggable **Game Modules**, a shared **Game UI Shell**, and a registry-driven **`/games/:gameId` hub** (currently hosting **SET** and **Dobble**).
 
 ## Project Structure
 
 ```text
 set-game/
-├── client/                         # React 19 + Vite frontend (ESM)
+├── client/                         # React 19 + Vite + Tailwind CSS v4 frontend (ESM)
 │   ├── public/
+│   │   └── dobble-icons/           # 57 SVG symbol assets for Dobble
 │   ├── src/
-│   │   ├── components/             # Shared lobby/menu UI (PlayerNameInput, Create/JoinRoom, OpenRoomsList)
+│   │   ├── components/
+│   │   │   ├── game/               # Shared game shell (GameLayout, PlayerScores, Countdown, Toast, HowToPlay)
+│   │   │   ├── GamesSidebar.jsx    # Responsive nav: sidebar (>=1024px), icon rail (700-1023px), drawer (<700px)
+│   │   │   ├── CreateRoomSection.jsx
+│   │   │   ├── JoinRoomSection.jsx
+│   │   │   ├── OpenRoomsList.jsx
+│   │   │   └── PlayerNameInput.jsx
 │   │   ├── games/
-│   │   │   ├── registry.js         # Client game registry (metadata + React.lazy UI components)
-│   │   │   └── set/                # SET UI module (SetGameScreen, SetGameView, useSetGame, Card, ScorePanel)
-│   │   ├── pages/                  # MainMenu, GameRoom (game-agnostic room shell + Suspense)
-│   │   └── utils/                  # playerId helper (secret reconnect token in localStorage)
-│   ├── index.html
+│   │   │   ├── registry.js         # Client game registry (metadata, icon + React.lazy UI component)
+│   │   │   ├── set/                # SET UI module (SetGameScreen, SetGameView, useSetGame, Card)
+│   │   │   └── dobble/             # Dobble UI module (DobbleGameScreen, DobbleGameView, useDobbleGame, DobbleCard, preloadIcons)
+│   │   ├── pages/
+│   │   │   ├── MainMenu.jsx        # /games/:gameId hub page (sidebar + selected game page + filtered rooms)
+│   │   │   └── GameRoom.jsx        # /room/:roomId game-agnostic room shell + Lobby + GameOverScreen + Suspense
+│   │   ├── utils/
+│   │   │   ├── playerId.js         # Secret reconnect token in localStorage
+│   │   │   └── storage.js          # Safe try/catch localStorage helpers (player name & last game)
+│   │   ├── App.jsx                 # Routes: /, /games/:gameId, /room/:roomId
+│   │   └── index.css               # Shared Tailwind v4 @theme design tokens & background utilities
 │   ├── vite.config.js
 │   ├── eslint.config.js
 │   └── package.json
@@ -28,14 +41,9 @@ set-game/
 ├── shared/                         # Pure game logic with zero DOM/React/network deps (ESM)
 │   ├── games/
 │   │   ├── registry.js             # Shared/server game registry
-│   │   └── set/
-│   │       ├── gameLogic.js        # Deck creation, Fisher-Yates shuffle, isSet, boardHasSet
-│   │       ├── rules.js            # Pure dealing, scoring, blocking, timer & game-over rules
-│   │       ├── howToPlay.js        # SET lobby instructions
-│   │       ├── module.js           # SET adapter implementing the GameModule contract
-│   │       ├── rules.test.js       # SET rule unit tests
-│   │       ├── module.test.js      # SET module & registry unit tests
-│   │       └── index.js
+│   │   ├── registry.test.js        # Registry tests
+│   │   ├── set/                    # SET pure deck, rules, howToPlay, GameModule adapter & tests
+│   │   └── dobble/                 # Dobble symbols, PG(2,7) deck, seeded layout, howToPlay, GameModule & tests
 │   └── package.json
 └── package.json                    # Convenience root scripts
 ```
@@ -53,12 +61,92 @@ set-game/
   - Move payloads are opaque to Room Core: modules that need round-checked simultaneous moves (e.g. Dobble) include and validate `move.round` inside `applyMove`; SET inspects only `move.cardIds`.
   - Broadcast `event` objects in `game_state_updated` are shared with everyone in the room and must never include private data.
 
-### Adding a New Game
+## Design Tokens, Shared Game Shell & Menu Navigation
 
-Because the platform uses two registries (`shared` stays React-free for the Node.js CommonJS server, while `client` registers `React.lazy` UI components), adding a new game requires **zero changes to Room Core**:
+### Design Tokens (`client/src/index.css`)
 
-1. Create `shared/games/<gameId>/` implementing the pure `GameModule` contract and add one entry in `shared/games/registry.js`.
-2. Create `client/src/games/<gameId>/` exporting the game screen component and add one lazy entry in `client/src/games/registry.js`.
+Shared Tailwind CSS v4 `@theme` tokens define the platform visual language (derived from SET):
+
+- **Fonts**: `--font-sans` (`Inter`), `--font-mono` (`JetBrains Mono`)
+- **Surfaces & Borders**: `--color-bg-base`, `--color-bg-mid`, `--color-surface-glass`, `--color-surface-elevated`, `--color-bar`, `--color-bar-solid`, `--color-edge`, `--color-edge-strong`, plus `.bg-app-gradient`
+- **Brand & Semantic Status**: `--color-brand`, `--color-brand-strong`, `--color-brand-accent`, `--color-brand-soft`, `--color-brand-muted`, `--color-success`, `--color-danger`, `--color-warning`, `--color-urgent`, `--color-info`
+- **Radii & Spacing**: `--radius-panel`, `--radius-card`, `--radius-control`, `--radius-chip`, `--radius-pill`, `--spacing-shell-x`, `--spacing-shell-y`, `--spacing-panel`, `--container-shell`
+
+### Shared Game Shell (`client/src/components/game/`)
+
+The shell is completely game-agnostic (no `if (gameId === ...)` checks). Every game screen plugs its own playing field and state into these reusable components:
+
+- **`GameLayout`** — unified screen chrome: sticky header (game `title`, `roomId`, `PlayerScores`, optional `headerMeta` counter, `"Вийти"` button), `<main>` playing field (`fitViewport` for non-scrolling single-screen boards or default scrollable layout), and optional fixed `footer` action bar.
+- **`PlayerScores`** — active player list (excluding spectators) with scores and offline indicators (`↻`).
+- **`Countdown`** — timer display supporting `mode="clock"` (`⏱ m:ss` with `urgentBelowMs`) and `mode="seconds"` (`2.4 с` penalty pill).
+- **`Toast`** — `framer-motion` status/result notification (`floating` spring pill or `inline` badge, honoring `prefers-reduced-motion`).
+- **`HowToPlay`** — reusable `"Як грати"` rules list used in both the `/games/:gameId` page and the room lobby.
+
+### Responsive Menu & Routes (`/games/:gameId`)
+
+- `/` redirects to the last visited game (saved in `localStorage` with `try/catch`) or the first game in `CLIENT_GAME_LIST`.
+- `/games/:gameId` renders the selected game page (icon, name, description, player count, `HowToPlay`, `"Створити кімнату"`, cross-game `"Вхід за кодом"`, and open rooms filtered to that `gameId`). Unknown `gameId` values redirect to the first registered game.
+- `GamesSidebar` adapts automatically across breakpoints:
+  - `>= 1024 px`: full left sidebar (`~230 px`) with logo, scrollable games list (icon, name, open-room count), and player name input.
+  - `700–1023 px`: narrow icon rail with counters and `title` tooltips.
+  - `< 700 px`: top header with `☰` (`44×44 px`) + current game title, accessible slide-out drawer (`role="dialog"`, `aria-modal`, focus trap, Esc / backdrop / swipe-left close, `prefers-reduced-motion`), and bottom-pinned `"Створити кімнату"` bar with `dvh` and `safe-area` support.
+
+## Adding a New Game
+
+Adding a new game requires **zero changes to Room Core, the game shell, or menu code**:
+
+1. **Pure Rules Module (`shared/games/<gameId>/`)**:
+   - Implement the `GameModule` contract (`id`, `name`, `description`, `minPlayers`, `maxPlayers`, `howToPlay`, `init`, `applyMove`, `getView`, `getTimerDeadline`, `onTimeout`, `onPlayersChanged`, `isOver`, `getScores`, `getResults`).
+   - Add one entry in `shared/games/registry.js`.
+
+2. **Client Screen (`client/src/games/<gameId>/`)**:
+   - Render your board inside `GameLayout` using `Countdown` and `Toast` as needed:
+
+```jsx
+import { GameLayout, Countdown, Toast } from "../../components/game";
+
+export default function MyGameScreen({
+  gameName,
+  roomId,
+  players,
+  myRole,
+  view,
+  sendMove,
+  subscribeGameEvents,
+  onLeave,
+}) {
+  return (
+    <GameLayout
+      title={gameName}
+      roomId={roomId}
+      players={players}
+      headerMeta={<span>Раунд: {view?.round ?? 1}</span>}
+      onLeave={onLeave}
+      // fitViewport={true} // enable for single-screen non-scrolling games
+      // footer={...}       // optional fixed bottom action bar
+    >
+      <Toast position="floating" toastKey="info" variant="success" message={null} />
+      {/* Game-specific playing field */}
+    </GameLayout>
+  );
+}
+```
+
+3. **Register on Client (`client/src/games/registry.js`)**:
+   - Add one entry with `icon` and lazy `Component` — the game automatically appears in the sidebar/rail/drawer, gets its own `/games/<gameId>` route, open-room counter, rules block, and room creation flow:
+
+```js
+[myGameModule.id]: {
+  id: myGameModule.id,
+  name: myGameModule.name,
+  icon: "🧩",
+  description: myGameModule.description,
+  minPlayers: myGameModule.minPlayers,
+  maxPlayers: myGameModule.maxPlayers,
+  howToPlay: myGameModule.howToPlay,
+  Component: lazy(() => import("./my-game/MyGameScreen.jsx")),
+},
+```
 
 ## Socket.io Protocol
 
@@ -67,21 +155,21 @@ Because the platform uses two registries (`shared` stays React-free for the Node
 | Event | Payload | Description |
 |---|---|---|
 | `create_room` | `{ gameId: string, playerName: string, playerId?: string }` | Creates a waiting room for `gameId` (unknown `gameId` emits `error`). `playerId` is a private reconnect token. |
-| `join_room` | `{ roomId: string, playerName: string, playerId?: string }` | Joins a room (or restores an offline session matching `playerId`). |
+| `join_room` | `{ roomId: string, playerName: string, playerId?: string }` | Joins a room of any game by code (or restores an offline session matching `playerId`). |
 | `get_rooms` | *(none)* | Requests list of open waiting rooms. |
 | `start_game` | *(none)* | Admin starts the game when active online players `>= minPlayers`. |
-| `game_move` | `Record<string, unknown>` | Submits a game-specific move (for SET: `{ cardIds: [number, number, number] }`). |
+| `game_move` | `Record<string, unknown>` | Submits a game-specific move (SET: `{ cardIds }`, Dobble: `{ round, symbolId }`). |
 | `leave_room` | *(none)* | Leaves the room explicitly (immediate eviction). |
 
 ### Server → Client
 
 | Event | Target | Payload | Description |
 |---|---|---|---|
-| `rooms_list` | Caller | `Array<{ id, gameId, gameName, playerCount, maxPlayers, adminName }>` | Open waiting rooms. |
+| `rooms_list` | Caller | `Array<{ id, gameId, gameName, playerCount, maxPlayers, adminName }>` | Open waiting rooms (used by client for per-game counters & filtering). |
 | `room_joined` | Caller | `{ selfId: string, role: PlayerRole, room: RoomSnapshot }` | Confirms join/reconnect with caller's public `selfId` and personalized `room.view`. |
 | `room_updated` | Room | `{ adminId: string, users: PublicRoomUser[] }` | Updated room roster/online status/admin (public IDs only). |
 | `game_started` | Each online user | `{ room: RoomSnapshot }` | Game started with personalized `room.view` (never exposes hidden deck). |
-| `game_state_updated` | Each online user | `{ users: PublicRoomUser[], view: TView, event: PublicGameEvent \| null }` | Personalized state update + public room-wide transition event (e.g. `set_found`, `cards_added`, `round_skipped`). |
+| `game_state_updated` | Each online user | `{ users: PublicRoomUser[], view: TView, event: PublicGameEvent \| null }` | Personalized state update + public room-wide transition event. |
 | `game_move_rejected` | Caller | `{ reason: string, view: TView }` | Move rejected (`taken`, `wrong_move`, `stale_round`, etc.) with caller's updated `view`. |
 | `game_over` | Room | `{ gameId: string, results: Array<{ id, name, score, rank }> }` | Final ranked leaderboard (active players only, no spectators). |
 | `error` | Caller | `{ message: string }` | Validation or room lookup error. |
@@ -102,11 +190,9 @@ cd server && npm install && cd ..
 
 # 2. Start the frontend dev server (port 5173)
 bun run dev:client
-# or: cd client && bun dev
 
 # 3. Start the backend server (port 3001) — in a separate terminal
 bun run dev:server
-# or: cd server && npm run dev
 ```
 
 The Vite dev server proxies `/socket.io` requests to `http://localhost:3001`, so both processes run independently during development.
@@ -119,6 +205,9 @@ bun run test
 
 # Lint frontend code
 bun run lint
+
+# Build production client bundle
+bun run build
 ```
 
 ## Production Deployment

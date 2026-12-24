@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import socket from "../socket";
 import { getPlayerId } from "../utils/playerId";
 import { getClientGame } from "../games/registry";
+import { HowToPlay } from "../components/game";
 
 const NAME_KEY = "set_player_name";
 
@@ -11,13 +12,13 @@ const NAME_KEY = "set_player_name";
 
 function LoadingScreen() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
+    <div className="min-h-[100dvh] bg-app-gradient flex items-center justify-center">
       <div className="text-center">
         <div className="flex justify-center gap-1.5 mb-4">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce"
+              className="w-2 h-2 rounded-pill bg-brand-soft animate-bounce"
               style={{ animationDelay: `${i * 150}ms` }}
             />
           ))}
@@ -30,14 +31,14 @@ function LoadingScreen() {
 
 function ErrorScreen({ message, onBack }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-app-gradient flex items-center justify-center p-4">
       <div className="w-full max-w-sm text-center">
         <div className="text-5xl mb-6">😕</div>
         <h2 className="text-2xl font-bold text-white mb-2">Помилка</h2>
         <p className="text-white/60 mb-8">{message}</p>
         <button
           onClick={onBack}
-          className="px-6 py-3 rounded-xl font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+          className="min-h-[44px] px-6 py-3 rounded-control font-semibold bg-brand-strong hover:bg-brand text-white transition-colors"
         >
           ← Назад до меню
         </button>
@@ -51,7 +52,7 @@ function GameOverScreen({ results, onBack }) {
   const medals = ["🥇", "🥈", "🥉"];
   const winners = rankedUsers.filter((u, i) => (u.rank ?? i + 1) === 1);
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-app-gradient flex items-center justify-center p-4">
       <motion.div
         initial={{ opacity: 0, y: 32 }}
         animate={{ opacity: 1, y: 0 }}
@@ -61,13 +62,13 @@ function GameOverScreen({ results, onBack }) {
           <div className="text-6xl mb-3">🏆</div>
           <h1 className="text-4xl font-black text-white">Гру завершено!</h1>
           {winners.length === 1 && (
-            <p className="text-indigo-300/80 mt-2">
+            <p className="text-brand-muted/80 mt-2">
               Перемагає{" "}
               <span className="text-white font-bold">{winners[0].name}</span>
             </p>
           )}
           {winners.length > 1 && (
-            <p className="text-indigo-300/80 mt-2">
+            <p className="text-brand-muted/80 mt-2">
               Нічия:{" "}
               <span className="text-white font-bold">
                 {winners.map((w) => w.name).join(", ")}
@@ -76,14 +77,14 @@ function GameOverScreen({ results, onBack }) {
           )}
         </div>
 
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 mb-6 flex flex-col gap-2">
+        <div className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-panel mb-6 flex flex-col gap-2">
           {rankedUsers.map((u, i) => (
             <div key={u.id} className="flex items-center gap-3 py-1.5">
               <span className="text-2xl w-8 text-center">
                 {medals[(u.rank ?? i + 1) - 1] ?? "  "}
               </span>
               <span className="flex-1 text-white font-medium">{u.name}</span>
-              <span className="text-indigo-400 font-black text-lg">
+              <span className="text-brand-soft font-black text-lg tabular-nums">
                 {u.score}
               </span>
             </div>
@@ -92,7 +93,7 @@ function GameOverScreen({ results, onBack }) {
 
         <button
           onClick={onBack}
-          className="w-full py-4 rounded-xl font-bold text-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors"
+          className="min-h-[48px] w-full py-4 rounded-control font-bold text-lg bg-gradient-to-r from-brand-strong to-brand-accent hover:from-brand hover:to-violet-500 text-white shadow-lg shadow-brand/30 transition-colors"
         >
           На головну
         </button>
@@ -132,10 +133,10 @@ function LobbyView({
   const activeCount = players.filter((p) => p.role !== "spectator").length;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-app-gradient flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <p className="text-indigo-300/60 text-sm uppercase tracking-widest mb-1">
+          <p className="text-brand-muted/60 text-sm uppercase tracking-widest mb-1">
             Кімната
           </p>
           <h1 className="text-4xl font-black text-white font-mono tracking-widest">
@@ -146,7 +147,7 @@ function LobbyView({
           </p>
         </div>
 
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 shadow-2xl flex flex-col gap-5">
+        <div className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-panel shadow-2xl flex flex-col gap-5">
           {/* Players */}
           <div>
             <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
@@ -156,7 +157,7 @@ function LobbyView({
               {players.map((p) => (
                 <li
                   key={p.id}
-                  className={`flex items-center gap-3 py-2.5 px-3 rounded-xl bg-white/5 border border-white/10 transition-opacity ${p.online === false ? "opacity-40" : ""}`}
+                  className={`flex items-center gap-3 min-h-[44px] py-2.5 px-3 rounded-control bg-surface-glass border border-edge transition-opacity ${p.online === false ? "opacity-40" : ""}`}
                 >
                   <span className="flex-1 text-white font-medium truncate">
                     {p.name}
@@ -173,35 +174,12 @@ function LobbyView({
 
           {howToPlay.length > 0 && (
             <>
-              <div className="border-t border-white/10" />
-
-              {/* How to play */}
-              <div>
-                <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3 font-medium">
-                  Як грати
-                </h2>
-                <div className="flex flex-col gap-3">
-                  {howToPlay.map(({ icon, title, text }) => (
-                    <div key={title} className="flex gap-3">
-                      <span className="text-lg leading-tight shrink-0 mt-0.5">
-                        {icon}
-                      </span>
-                      <div>
-                        <p className="text-white/70 text-sm font-semibold leading-tight">
-                          {title}
-                        </p>
-                        <p className="text-white/40 text-xs mt-0.5 leading-relaxed">
-                          {text}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <div className="border-t border-edge" />
+              <HowToPlay items={howToPlay} />
             </>
           )}
 
-          <div className="border-t border-white/10" />
+          <div className="border-t border-edge" />
 
           {/* Action */}
           {myRole === "admin" ? (
@@ -211,7 +189,7 @@ function LobbyView({
                 whileTap={{ scale: 0.98 }}
                 onClick={onStartGame}
                 disabled={activeCount < minPlayers}
-                className="w-full py-4 rounded-xl text-lg font-black bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/30 transition-colors disabled:opacity-50"
+                className="min-h-[48px] w-full py-4 rounded-control text-lg font-black bg-gradient-to-r from-brand-strong to-brand-accent hover:from-brand hover:to-violet-500 text-white shadow-lg shadow-brand/30 transition-colors disabled:opacity-50"
               >
                 Почати гру
               </motion.button>
@@ -232,7 +210,7 @@ function LobbyView({
                 {[0, 1, 2].map((i) => (
                   <div
                     key={i}
-                    className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce"
+                    className="w-1.5 h-1.5 rounded-pill bg-brand-soft animate-bounce"
                     style={{ animationDelay: `${i * 150}ms` }}
                   />
                 ))}
@@ -242,7 +220,7 @@ function LobbyView({
 
           <button
             onClick={onLeave}
-            className="text-xs text-white/30 hover:text-white/60 transition-colors text-center"
+            className="min-h-[44px] text-xs text-white/40 hover:text-white/70 transition-colors text-center"
           >
             ← Вийти з кімнати
           </button>
@@ -416,6 +394,7 @@ export default function GameRoom() {
   return (
     <Suspense fallback={<LoadingScreen />}>
       <GameComponent
+        gameName={gameEntry.name}
         roomId={roomId}
         players={players}
         myRole={myRole}

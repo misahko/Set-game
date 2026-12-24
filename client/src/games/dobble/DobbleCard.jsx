@@ -22,18 +22,16 @@ export default function DobbleCard({
 
   const ringClass =
     flashState === "wrong"
-      ? "ring-4 ring-red-400 shadow-red-500/30"
+      ? "ring-4 ring-danger shadow-lg shadow-danger/30"
       : flashState === "claimed"
-        ? "ring-4 ring-emerald-400 shadow-emerald-400/30"
-        : interactive
-          ? "ring-4 ring-amber-200/90"
-          : "ring-4 ring-amber-200/80";
+        ? "ring-4 ring-success shadow-lg shadow-success/30"
+        : "ring-1 ring-slate-200 shadow-sm";
 
   return (
     <div
       data-testid={testId}
       data-card-id={card?.id ?? ""}
-      className={`relative rounded-full bg-amber-50 shadow-2xl select-none shrink-0 transition-all duration-150 ${ringClass} ${sizeClassName}`}
+      className={`relative rounded-full bg-white select-none shrink-0 transition-[box-shadow,outline] duration-150 ${ringClass} ${sizeClassName}`}
     >
       {items.map((item) => {
         const left = `${(1 + item.x) * 50}%`;
@@ -60,7 +58,7 @@ export default function DobbleCard({
                 height: btnPct,
                 transform: "translate(-50%, -50%)",
               }}
-              className="absolute rounded-full flex items-center justify-center transition-transform active:scale-90 hover:bg-indigo-500/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed cursor-pointer"
+              className="absolute rounded-full flex items-center justify-center transition-transform active:scale-90 hover:bg-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:cursor-not-allowed cursor-pointer"
             >
               <img
                 src={url}

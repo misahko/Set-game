@@ -1,146 +1,192 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import socket          from '../socket'
-import { getPlayerId }  from '../utils/playerId'
-import { CLIENT_GAME_LIST, DEFAULT_GAME_ID } from '../games/registry'
-import PlayerNameInput  from '../components/PlayerNameInput'
-import CreateRoomSection from '../components/CreateRoomSection'
-import JoinRoomSection   from '../components/JoinRoomSection'
-import OpenRoomsList     from '../components/OpenRoomsList'
+import { useState, useEffect, useMemo } from "react";
+import { useParams, useNavigate, Navigate } from "react-router-dom";
+import socket from "../socket";
+import { getPlayerId } from "../utils/playerId";
+import {
+  NAME_KEY,
+  LAST_GAME_KEY,
+  readStorage,
+  writeStorage,
+} from "../utils/storage";
+import { CLIENT_GAME_LIST } from "../games/registry";
+import { HowToPlay } from "../components/game";
+import GamesSidebar from "../components/GamesSidebar";
+import PlayerNameInput from "../components/PlayerNameInput";
+import CreateRoomSection from "../components/CreateRoomSection";
+import JoinRoomSection from "../components/JoinRoomSection";
+import OpenRoomsList from "../components/OpenRoomsList";
 
-const NAME_KEY = 'set_player_name'
+export default function MainMenu({ games = CLIENT_GAME_LIST }) {
+  const { gameId } = useParams();
+  const navigate = useNavigate();
 
-export default function MainMenu() {
-  const navigate = useNavigate()
+  const currentGame = games.find((g) => g.id === gameId) ?? null;
 
-  const [playerName,     setPlayerName]     = useState(() => localStorage.getItem(NAME_KEY) ?? '')
-  const [selectedGameId, setSelectedGameId] = useState(DEFAULT_GAME_ID)
-  const [rooms,          setRooms]          = useState([])
-  const [loading,        setLoading]        = useState(false)
-  const [error,          setError]          = useState(null)
+  const [playerName, setPlayerName] = useState(() => readStorage(NAME_KEY, ""));
+  const [rooms, setRooms] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const isReady = playerName.trim().length > 0
+  const isReady = playerName.trim().length > 0;
 
-  function handleNameChange(name) {
-    setPlayerName(name)
-    localStorage.setItem(NAME_KEY, name)
-  }
+  useEffect(() => {
+    if (currentGame) {
+      writeStorage(LAST_GAME_KEY, currentGame.id);
+    }
+  }, [currentGame]);
 
   useEffect(() => {
     function onRoomJoined({ room }) {
-      setLoading(false)
-      navigate(`/room/${room.id}`)
+      setLoading(false);
+      navigate(`/room/${room.id}`);
     }
     function onRoomsList(list) {
-      setRooms(list)
+      setRooms(Array.isArray(list) ? list : []);
     }
     function onError({ message }) {
-      setLoading(false)
-      setError(message)
+      setLoading(false);
+      setError(message);
     }
 
-    socket.on('room_joined', onRoomJoined)
-    socket.on('rooms_list',  onRoomsList)
-    socket.on('error',       onError)
+    socket.on("room_joined", onRoomJoined);
+    socket.on("rooms_list", onRoomsList);
+    socket.on("error", onError);
 
-    // Request open rooms on mount and refresh every 5 seconds
-    socket.emit('get_rooms')
-    const interval = setInterval(() => socket.emit('get_rooms'), 5000)
+    socket.emit("get_rooms");
+    const interval = setInterval(() => socket.emit("get_rooms"), 5000);
 
     return () => {
-      socket.off('room_joined', onRoomJoined)
-      socket.off('rooms_list',  onRoomsList)
-      socket.off('error',       onError)
-      clearInterval(interval)
+      socket.off("room_joined", onRoomJoined);
+      socket.off("rooms_list", onRoomsList);
+      socket.off("error", onError);
+      clearInterval(interval);
+    };
+  }, [navigate]);
+
+  const roomCounts = useMemo(() => {
+    const counts = {};
+    for (const room of rooms) {
+      if (room?.gameId) {
+        counts[room.gameId] = (counts[room.gameId] ?? 0) + 1;
+      }
     }
-  }, [navigate])
+    return counts;
+  }, [rooms]);
+
+  const currentGameRooms = useMemo(() => {
+    if (!currentGame) return [];
+    return rooms.filter((r) => r.gameId === currentGame.id);
+  }, [rooms, currentGame]);
+
+  if (!currentGame) {
+    return <Navigate to={`/games/${games[0].id}`} replace />;
+  }
+
+  function handleNameChange(name) {
+    setPlayerName(name);
+    writeStorage(NAME_KEY, name);
+  }
 
   function handleCreate() {
-    setError(null)
-    setLoading(true)
-    socket.emit('create_room', {
-      gameId: selectedGameId,
+    setError(null);
+    setLoading(true);
+    socket.emit("create_room", {
+      gameId: currentGame.id,
       playerName: playerName.trim(),
       playerId: getPlayerId(),
-    })
+    });
   }
 
   function handleJoin(roomId) {
-    setError(null)
-    setLoading(true)
-    socket.emit('join_room', { roomId, playerName: playerName.trim(), playerId: getPlayerId() })
+    setError(null);
+    setLoading(true);
+    socket.emit("join_room", {
+      roomId,
+      playerName: playerName.trim(),
+      playerId: getPlayerId(),
+    });
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
-      {/* Background glow */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-violet-600/20 rounded-full blur-3xl" />
+    <div className="min-h-[100dvh] bg-app-gradient text-white flex flex-col min-[700px]:flex-row relative">
+      {/* Subtle decorative glow */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute -top-40 -left-40 w-96 h-96 bg-brand-strong/15 rounded-pill blur-3xl" />
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-brand-accent/15 rounded-pill blur-3xl" />
       </div>
 
-      <div className="relative w-full max-w-md flex flex-col gap-8">
-        {/* Title */}
-        <div className="text-center">
-          <div className="flex justify-center gap-2 mb-3 text-3xl" aria-hidden>
-            {['🔴','🟣','🟢'].map((e, i) => (
-              <span key={i} className="inline-block animate-bounce"
-                style={{ animationDelay: `${i * 150}ms`, animationDuration: '2s' }}>
-                {e}
-              </span>
-            ))}
+      <GamesSidebar
+        games={games}
+        currentGame={currentGame}
+        roomCounts={roomCounts}
+        playerName={playerName}
+        onNameChange={handleNameChange}
+      />
+
+      <main className="relative flex-1 min-w-0 px-4 py-5 sm:px-8 sm:py-8 pb-28 min-[700px]:pb-8">
+        <div className="max-w-2xl mx-auto flex flex-col gap-5">
+          {/* Player name visible & editable on tablet rail & phone before opening drawer */}
+          <div className="lg:hidden bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-4">
+            <PlayerNameInput
+              id="page-player-name"
+              value={playerName}
+              onChange={handleNameChange}
+              compact
+            />
           </div>
-          <h1 className="text-5xl font-black text-white tracking-tight">SET</h1>
-          <p className="mt-1 text-indigo-300/70 text-sm tracking-widest uppercase">
-            Multiplayer Card Game
-          </p>
-        </div>
 
-        {/* Error banner */}
-        {error && (
-          <div className="bg-red-500/20 border border-red-500/40 text-red-300 text-sm rounded-xl px-4 py-3 text-center">
-            {error}
-          </div>
-        )}
-
-        {/* Menu card */}
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 shadow-2xl shadow-black/40 flex flex-col gap-6">
-          <PlayerNameInput value={playerName} onChange={handleNameChange} />
-
-          <div className="border-t border-white/10" />
+          {error && (
+            <div className="bg-danger/20 border border-danger/40 text-red-200 text-sm rounded-control px-4 py-3 text-center">
+              {error}
+            </div>
+          )}
 
           <CreateRoomSection
-            games={CLIENT_GAME_LIST}
-            selectedGameId={selectedGameId}
-            onSelectGame={setSelectedGameId}
+            game={currentGame}
             disabled={!isReady}
             loading={loading}
             onCreate={handleCreate}
           />
 
-          <div className="flex items-center gap-3">
-            <div className="flex-1 border-t border-white/10" />
-            <span className="text-xs text-white/30 uppercase tracking-wider">або</span>
-            <div className="flex-1 border-t border-white/10" />
+          {currentGame.howToPlay?.length > 0 && (
+            <div className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel">
+              <HowToPlay items={currentGame.howToPlay} />
+            </div>
+          )}
+
+          <div className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel flex flex-col gap-6">
+            <JoinRoomSection
+              disabled={!isReady}
+              loading={loading}
+              onJoin={handleJoin}
+            />
+
+            <div className="border-t border-edge" />
+
+            <OpenRoomsList
+              rooms={currentGameRooms}
+              disabled={!isReady || loading}
+              onJoin={handleJoin}
+            />
           </div>
-
-          <JoinRoomSection
-            disabled={!isReady}
-            loading={loading}
-            onJoin={handleJoin}
-          />
-
-          <div className="border-t border-white/10" />
-
-          <OpenRoomsList
-            rooms={rooms}
-            disabled={!isReady || loading}
-            onJoin={handleJoin}
-          />
         </div>
+      </main>
 
-        <p className="text-center text-xs text-white/20">SET Card Game • Multiplayer Edition</p>
+      {/* Pinned bottom Create Room bar on phones (< 700px) */}
+      <div
+        data-testid="mobile-create-bar"
+        className="min-[700px]:hidden fixed bottom-0 inset-x-0 z-20 bg-bar-solid backdrop-blur-md border-t border-edge px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+      >
+        <button
+          type="button"
+          onClick={handleCreate}
+          disabled={!isReady || loading}
+          data-testid="mobile-create-room-btn"
+          className="min-h-[48px] w-full py-3 px-6 rounded-control font-bold text-base tracking-wide bg-gradient-to-r from-brand to-brand-accent text-white shadow-lg shadow-brand/30 disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98] transition-all cursor-pointer"
+        >
+          {loading ? "Створення…" : "Створити кімнату"}
+        </button>
       </div>
     </div>
-  )
+  );
 }

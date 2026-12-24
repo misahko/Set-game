@@ -6,6 +6,8 @@ export const CLIENT_GAMES = Object.freeze({
   [setGameModule.id]: {
     id: setGameModule.id,
     name: setGameModule.name,
+    icon: "🃏",
+    mode: "Мультиплеєр",
     description: setGameModule.description,
     minPlayers: setGameModule.minPlayers,
     maxPlayers: setGameModule.maxPlayers,
@@ -15,6 +17,8 @@ export const CLIENT_GAMES = Object.freeze({
   [dobbleGameModule.id]: {
     id: dobbleGameModule.id,
     name: dobbleGameModule.name,
+    icon: "🎯",
+    mode: "Режим «Вежа»",
     description: dobbleGameModule.description,
     minPlayers: dobbleGameModule.minPlayers,
     maxPlayers: dobbleGameModule.maxPlayers,
