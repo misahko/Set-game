@@ -55,61 +55,76 @@ export default function SetGameView({
   const footer = (
     <div
       data-testid="set-footer-bar"
-      className="max-w-shell mx-auto px-shell-x py-3 flex items-center gap-3 sm:gap-4"
+      className="max-w-shell mx-auto px-shell-x py-3 flex items-center gap-4"
     >
-      <Countdown
-        mode="clock"
-        ms={actualTimeLeft}
-        urgentBelowMs={30_000}
-        testId="set-round-timer"
-        className="shrink-0"
-      />
+      <div className="flex items-center gap-4 flex-1">
+        <Countdown
+          mode="clock"
+          ms={actualTimeLeft}
+          urgentBelowMs={30_000}
+          testId="set-round-timer"
+          className="shrink-0"
+        />
+      </div>
 
       {myRole !== "spectator" && (
-        <motion.button
-          type="button"
-          data-testid="set-submit-btn"
-          whileHover={
-            !isBlocked && selectedCards.length === SET_SIZE && !setResult
-              ? { scale: 1.01 }
-              : {}
-          }
-          whileTap={
-            !isBlocked && selectedCards.length === SET_SIZE && !setResult
-              ? { scale: 0.98 }
-              : {}
-          }
-          onClick={!isBlocked ? onSetSubmit : undefined}
-          disabled={
-            isBlocked || selectedCards.length !== SET_SIZE || !!setResult
-          }
-          className={[
-            "flex-1 min-w-[7.5rem] min-[380px]:min-w-[11rem] min-h-[44px] px-4 sm:px-8 py-2.5 rounded-control font-black text-base sm:text-lg whitespace-nowrap flex items-center justify-center gap-1.5 transition-all cursor-pointer",
-            isBlocked
-              ? "bg-danger/15 border border-danger/30 text-red-400/70 cursor-not-allowed"
-              : "bg-gradient-to-r from-brand-strong to-brand-accent hover:from-brand hover:to-violet-500 text-white shadow-lg shadow-brand/30 disabled:opacity-25 disabled:cursor-not-allowed",
-          ].join(" ")}
-        >
-          {isBlocked ? (
-            <>
-              <span aria-hidden>🚫</span>
-              <span
-                data-testid="set-blocked-short"
-                className="min-[380px]:hidden"
-              >
-                Блок
-              </span>
-              <span
-                data-testid="set-blocked-full"
-                className="hidden min-[380px]:inline"
-              >
-                Заблоковано
-              </span>
-            </>
-          ) : (
-            "SET!"
-          )}
-        </motion.button>
+        <>
+          <p className="text-fg-muted text-sm shrink-0 hidden sm:block">
+            {isBlocked
+              ? "Чекай на наступний раунд"
+              : setResult === "correct"
+                ? null
+                : selectedCards.length === SET_SIZE
+                  ? "ПКМ — скинути вибір"
+                  : selectedCards.length > 0
+                    ? `Вибрано: ${selectedCards.length} / ${SET_SIZE}`
+                    : `Вибери ${SET_SIZE} картки`}
+          </p>
+          <motion.button
+            type="button"
+            data-testid="set-submit-btn"
+            whileHover={
+              !isBlocked && selectedCards.length === SET_SIZE && !setResult
+                ? { scale: 1.05 }
+                : {}
+            }
+            whileTap={
+              !isBlocked && selectedCards.length === SET_SIZE && !setResult
+                ? { scale: 0.95 }
+                : {}
+            }
+            onClick={!isBlocked ? onSetSubmit : undefined}
+            disabled={
+              isBlocked || selectedCards.length !== SET_SIZE || !!setResult
+            }
+            className={[
+              "shrink-0 min-h-[44px] px-4 sm:px-8 py-2.5 rounded-control font-black text-lg whitespace-nowrap flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+              isBlocked
+                ? "bg-danger/15 border border-danger/30 text-red-400/70 cursor-not-allowed"
+                : "bg-gradient-to-r from-brand-strong to-brand-accent hover:from-brand hover:to-violet-500 text-white shadow-lg shadow-brand/30 disabled:opacity-25 disabled:cursor-not-allowed",
+            ].join(" ")}
+          >
+            {isBlocked ? (
+              <>
+                <span aria-hidden>🚫</span>
+                <span
+                  data-testid="set-blocked-short"
+                  className="min-[380px]:hidden"
+                >
+                  Блок
+                </span>
+                <span
+                  data-testid="set-blocked-full"
+                  className="hidden min-[380px]:inline"
+                >
+                  Заблоковано
+                </span>
+              </>
+            ) : (
+              "SET!"
+            )}
+          </motion.button>
+        </>
       )}
     </div>
   );
