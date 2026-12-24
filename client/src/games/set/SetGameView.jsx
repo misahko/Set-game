@@ -167,7 +167,7 @@ export default function SetGameView({
       {/* Card grid */}
       <motion.div
         layout
-        className="grid grid-cols-3 sm:grid-cols-4 gap-3"
+        className="max-w-[45rem] mx-auto grid grid-cols-3 sm:grid-cols-4 gap-3"
         style={{ perspective: "1200px" }}
       >
         {/* popLayout removes exiting cards from the grid flow immediately,
