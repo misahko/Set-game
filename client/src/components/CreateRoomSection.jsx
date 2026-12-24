@@ -7,38 +7,42 @@ export default function CreateRoomSection({
   return (
     <section
       data-testid="game-hero-section"
-      className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel shadow-xl shadow-black/25 flex flex-col items-center text-center gap-3.5"
+      className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel shadow-xl shadow-black/25 flex flex-col items-start text-left gap-3.5"
     >
-      {/* Row 1: centered icon + game title */}
+      {/* Row 1: left-aligned icon + game title, vertically centered */}
       <div
         data-testid="game-hero-title-group"
-        className="flex items-center justify-center gap-3.5"
+        className="w-full flex items-center justify-start gap-3.5"
       >
         <div
+          data-testid="game-hero-icon"
           className="w-12 h-12 sm:w-14 sm:h-14 rounded-panel bg-brand/15 border border-brand/30 flex items-center justify-center text-2xl sm:text-3xl shrink-0"
           aria-hidden
         >
           {game.icon}
         </div>
-        <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
+        <h1
+          data-testid="game-hero-title"
+          className="text-3xl sm:text-4xl font-black text-white tracking-tight"
+        >
           {game.name}
         </h1>
       </div>
 
-      {/* Row 2: full-width centered description without truncation */}
+      {/* Row 2: full-width left-aligned description without truncation */}
       {game.description && (
         <p
           data-testid="game-hero-description"
-          className="w-full text-center text-sm sm:text-base text-white/65 leading-relaxed"
+          className="w-full text-left text-sm sm:text-base text-white/65 leading-relaxed"
         >
           {game.description}
         </p>
       )}
 
-      {/* Chips below description, centered */}
+      {/* Chips below description, left-aligned */}
       <div
         data-testid="game-hero-chips"
-        className="flex items-center justify-center flex-wrap gap-2"
+        className="w-full flex items-center justify-start flex-wrap gap-2"
       >
         <span className="text-xs px-3 py-1 rounded-pill bg-surface-elevated border border-edge text-brand-muted font-medium">
           👥 {game.minPlayers}–{game.maxPlayers} гравці
