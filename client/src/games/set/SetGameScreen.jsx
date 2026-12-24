@@ -2,6 +2,7 @@ import SetGameView from "./SetGameView";
 import { useSetGame } from "./useSetGame";
 
 export default function SetGameScreen({
+  gameName = "SET",
   roomId,
   players,
   myRole,
@@ -26,6 +27,7 @@ export default function SetGameScreen({
 
   return (
     <SetGameView
+      gameName={gameName}
       roomId={roomId}
       players={players}
       boardCards={boardCards}
