@@ -5,33 +5,53 @@ export default function CreateRoomSection({
   onCreate,
 }) {
   return (
-    <section className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel shadow-xl shadow-black/25 flex flex-col gap-4">
-      <div className="flex items-start gap-4">
+    <section
+      data-testid="game-hero-section"
+      className="bg-surface-glass backdrop-blur-md border border-edge rounded-panel p-5 sm:p-panel shadow-xl shadow-black/25 flex flex-col items-center text-center gap-3.5"
+    >
+      {/* Row 1: centered icon + game title */}
+      <div
+        data-testid="game-hero-title-group"
+        className="flex items-center justify-center gap-3.5"
+      >
         <div
-          className="w-14 h-14 rounded-panel bg-brand/15 border border-brand/30 flex items-center justify-center text-3xl shrink-0"
+          className="w-12 h-12 sm:w-14 sm:h-14 rounded-panel bg-brand/15 border border-brand/30 flex items-center justify-center text-2xl sm:text-3xl shrink-0"
           aria-hidden
         >
           {game.icon}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center flex-wrap gap-2">
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              {game.name}
-            </h1>
-            <span className="text-xs px-2.5 py-1 rounded-pill bg-surface-elevated border border-edge text-brand-muted font-medium">
-              {game.minPlayers}–{game.maxPlayers} гравці
-            </span>
-          </div>
-          {game.description && (
-            <p className="text-sm text-white/60 mt-1.5 leading-relaxed">
-              {game.description}
-            </p>
-          )}
-        </div>
+        <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
+          {game.name}
+        </h1>
+      </div>
+
+      {/* Row 2: full-width centered description without truncation */}
+      {game.description && (
+        <p
+          data-testid="game-hero-description"
+          className="w-full text-center text-sm sm:text-base text-white/65 leading-relaxed"
+        >
+          {game.description}
+        </p>
+      )}
+
+      {/* Chips below description, centered */}
+      <div
+        data-testid="game-hero-chips"
+        className="flex items-center justify-center flex-wrap gap-2"
+      >
+        <span className="text-xs px-3 py-1 rounded-pill bg-surface-elevated border border-edge text-brand-muted font-medium">
+          👥 {game.minPlayers}–{game.maxPlayers} гравці
+        </span>
+        {game.mode && (
+          <span className="text-xs px-3 py-1 rounded-pill bg-surface-elevated border border-edge text-white/70 font-medium">
+            {game.mode}
+          </span>
+        )}
       </div>
 
       {/* Desktop / tablet create CTA (on mobile < 700px it is pinned at bottom) */}
-      <div className="hidden min-[700px]:block pt-1">
+      <div className="hidden min-[700px]:block w-full pt-1">
         <button
           type="button"
           onClick={onCreate}
