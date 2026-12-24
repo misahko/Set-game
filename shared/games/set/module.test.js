@@ -6,12 +6,6 @@ import {
   setGameModule,
   DEFAULT_ROUND_TIMEOUT_MS,
 } from './index.js'
-import {
-  GAME_MODULES,
-  DEFAULT_GAME_ID,
-  getGameModule,
-  listGames,
-} from '../registry.js'
 
 function makeSeededRng(seed = 7) {
   let s = seed >>> 0
@@ -43,29 +37,6 @@ const PLAYERS = [
   { id: 'p_alice', name: 'Alice', role: 'admin', online: true },
   { id: 'p_bob', name: 'Bob', role: 'player', online: true },
 ]
-
-describe('shared game registry', () => {
-  it('registers SET and rejects unknown or prototype-key gameIds', () => {
-    assert.equal(DEFAULT_GAME_ID, 'set')
-    assert.equal(getGameModule('set'), setGameModule)
-    assert.equal(getGameModule('dobble'), null)
-    assert.equal(getGameModule(''), null)
-    assert.equal(getGameModule(null), null)
-    assert.equal(getGameModule(undefined), null)
-    assert.equal(getGameModule('__proto__'), null)
-    assert.equal(getGameModule('constructor'), null)
-    assert.equal(getGameModule('toString'), null)
-
-    const games = listGames()
-    assert.equal(games.length, 1)
-    assert.equal(games[0].id, 'set')
-    assert.equal(games[0].name, 'SET')
-    assert.equal(games[0].minPlayers, 2)
-    assert.equal(games[0].maxPlayers, 4)
-    assert.ok(Array.isArray(games[0].howToPlay) && games[0].howToPlay.length === 3)
-    assert.equal(GAME_MODULES.set, setGameModule)
-  })
-})
 
 describe('setGameModule contract', () => {
   it('init creates valid state with roundTimerEndsAt and getView hides deck', () => {

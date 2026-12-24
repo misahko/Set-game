@@ -49,7 +49,7 @@ function ErrorScreen({ message, onBack }) {
 function GameOverScreen({ results, onBack }) {
   const rankedUsers = results.filter((u) => u.role !== "spectator");
   const medals = ["🥇", "🥈", "🥉"];
-  const winner = rankedUsers[0];
+  const winners = rankedUsers.filter((u, i) => (u.rank ?? i + 1) === 1);
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center p-4">
       <motion.div
@@ -60,10 +60,18 @@ function GameOverScreen({ results, onBack }) {
         <div className="text-center mb-8">
           <div className="text-6xl mb-3">🏆</div>
           <h1 className="text-4xl font-black text-white">Гру завершено!</h1>
-          {winner && (
+          {winners.length === 1 && (
             <p className="text-indigo-300/80 mt-2">
               Перемагає{" "}
-              <span className="text-white font-bold">{winner.name}</span>
+              <span className="text-white font-bold">{winners[0].name}</span>
+            </p>
+          )}
+          {winners.length > 1 && (
+            <p className="text-indigo-300/80 mt-2">
+              Нічия:{" "}
+              <span className="text-white font-bold">
+                {winners.map((w) => w.name).join(", ")}
+              </span>
             </p>
           )}
         </div>
@@ -72,7 +80,7 @@ function GameOverScreen({ results, onBack }) {
           {rankedUsers.map((u, i) => (
             <div key={u.id} className="flex items-center gap-3 py-1.5">
               <span className="text-2xl w-8 text-center">
-                {medals[i] ?? "  "}
+                {medals[(u.rank ?? i + 1) - 1] ?? "  "}
               </span>
               <span className="flex-1 text-white font-medium">{u.name}</span>
               <span className="text-indigo-400 font-black text-lg">
