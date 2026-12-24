@@ -54,7 +54,7 @@ export default function DobbleGameView({
       ? Math.max(
           120,
           Math.floor(
-            Math.min((fieldSize.width - 56) / 1.62, fieldSize.height - 48),
+            Math.min((fieldSize.width - 56) / 1.62, fieldSize.height - 40),
           ),
         )
       : Math.max(
@@ -105,7 +105,7 @@ export default function DobbleGameView({
           "--center-card-size": centerCardSize,
           "--my-card-size": myCardSize,
         }}
-        className="flex-1 min-h-0 w-full max-w-shell mx-auto flex flex-col justify-between px-2 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] overflow-hidden"
+        className="flex-1 min-h-0 w-full max-w-shell mx-auto flex flex-col justify-between px-2 py-0.5 pb-[max(0.125rem,env(safe-area-inset-bottom))] overflow-hidden"
       >
         {/* Fixed-height feedback / penalty slot (no layout shift) */}
         <div className="shrink-0 h-6 flex items-center justify-center">

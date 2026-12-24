@@ -319,8 +319,10 @@ export default function GamesSidebar({
 
       {/* Mobile slide-out drawer (< 700px) */}
       <div
-        className={`min-[700px]:hidden fixed inset-0 z-40 transition-[visibility] duration-200 motion-reduce:transition-none ${
-          drawerOpen ? "visible" : "invisible pointer-events-none"
+        className={`min-[700px]:hidden fixed inset-0 z-40 ${
+          drawerOpen
+            ? "visible"
+            : "invisible pointer-events-none transition-[visibility] delay-200 duration-0 motion-reduce:delay-0"
         }`}
         aria-hidden={!drawerOpen}
       >
