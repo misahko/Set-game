@@ -70,13 +70,13 @@ export default function DobbleGameView({
         ),
       );
     } else {
-      const portraitOverhead = 114;
+      const portraitOverhead = 96;
       centerDiameter = Math.max(
         120,
         Math.floor(
           Math.min(
             fieldSize.width - 24,
-            fieldSize.height * 0.49,
+            fieldSize.height * 0.515,
             (fieldSize.height - portraitOverhead) / 1.62,
           ),
         ),
@@ -93,7 +93,7 @@ export default function DobbleGameView({
       ? {
           key: `claimed-${feedback.symbolId}-${feedback.playerName}`,
           variant: "success",
-          message: `⚡ ${feedback.playerName} забрав(ла) карту!`,
+          message: `${feedback.playerName} забрав(ла) карту! 🎉`,
         }
       : !isBlocked && feedback?.type === "stale"
         ? {
@@ -103,7 +103,7 @@ export default function DobbleGameView({
           }
         : null;
 
-  const labelGapClass = isCompactLandscape ? "mb-2" : "mb-2.5 sm:mb-3.5";
+  const labelGapClass = isCompactLandscape ? "mb-2" : "mb-2 sm:mb-3.5";
 
   return (
     <GameLayout
@@ -111,10 +111,11 @@ export default function DobbleGameView({
       roomId={roomId}
       players={players}
       fitViewport
+      metaPlacement="footer"
       headerMeta={
         <span
           data-testid="dobble-remaining-count"
-          className="px-2 py-0.5 rounded-pill bg-surface-elevated border border-edge text-brand-muted text-xs font-semibold whitespace-nowrap tabular-nums"
+          className="text-white/40 text-xs sm:text-sm whitespace-nowrap tabular-nums"
         >
           Стопка: {remainingCount}
         </span>
@@ -135,15 +136,15 @@ export default function DobbleGameView({
         <div
           className={`flex-1 min-h-0 w-full flex flex-col ${
             isCompactLandscape
-              ? "px-3 pt-[5px] pb-[1px]"
-              : "px-2.5 sm:px-4 pt-2.5 sm:pt-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-4"
+              ? "px-3 pt-1 pb-[1px]"
+              : "px-2.5 sm:px-4 pt-2 sm:pt-4 pb-1.5 sm:pb-4"
           }`}
         >
           {/* Reserved fixed-height toast / penalty / hint slot: clear of header & cards, zero layout shift */}
           <div
             data-testid="dobble-status-slot"
             className={`shrink-0 flex items-center justify-center ${
-              isCompactLandscape ? "h-6 mb-[5px]" : "h-7 mb-2.5 sm:mb-4"
+              isCompactLandscape ? "h-6 mb-1" : "h-7 mb-1.5 sm:h-8 sm:mb-3"
             }`}
           >
             {isBlocked ? (
@@ -151,7 +152,7 @@ export default function DobbleGameView({
                 mode="seconds"
                 variant="danger"
                 ms={blockedMsLeft}
-                prefix="🚫 Блок:"
+                prefix="🚫 Заблоковано:"
                 testId="dobble-blocked-banner"
               />
             ) : inlineToast ? (
@@ -162,9 +163,11 @@ export default function DobbleGameView({
                 message={inlineToast.message}
               />
             ) : isSpectator ? (
-              <span className="text-slate-400 text-xs">👁 Режим глядача</span>
+              <span className="text-xs text-white/30 uppercase tracking-widest">
+                Режим перегляду
+              </span>
             ) : (
-              <span className="text-brand-muted/55 text-[11px] truncate">
+              <span className="text-white/40 text-xs sm:text-sm truncate">
                 Натисни спільний символ на центральній карті
               </span>
             )}
@@ -176,13 +179,13 @@ export default function DobbleGameView({
             className={`flex-1 min-h-0 flex items-center ${
               isLandscape
                 ? "flex-row justify-center"
-                : "flex-col justify-evenly gap-3"
+                : "flex-col justify-evenly gap-2 sm:gap-3"
             }`}
           >
             <div className="flex flex-col items-center shrink-0">
               <span
                 data-testid="dobble-center-label"
-                className={`text-[10px] sm:text-xs uppercase tracking-widest text-brand-muted/70 leading-none ${labelGapClass}`}
+                className={`text-xs text-white/40 uppercase tracking-widest font-medium leading-none ${labelGapClass}`}
               >
                 Центральна карта
               </span>
@@ -213,7 +216,7 @@ export default function DobbleGameView({
                 <>
                   <span
                     data-testid="dobble-my-label"
-                    className={`text-[10px] sm:text-xs uppercase tracking-widest text-amber-300/75 leading-none ${labelGapClass}`}
+                    className={`text-xs text-white/40 uppercase tracking-widest font-medium leading-none ${labelGapClass}`}
                   >
                     Твоя карта
                   </span>
@@ -226,9 +229,9 @@ export default function DobbleGameView({
                   />
                 </>
               ) : (
-                <div className="px-4 py-2 rounded-control bg-surface-glass border border-edge text-white/45 text-xs text-center">
-                  Ви спостерігаєте за грою · Власної карти немає
-                </div>
+                <p className="text-white/40 text-sm text-center">
+                  Ви спостерігаєте за грою
+                </p>
               )}
             </div>
           </div>

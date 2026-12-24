@@ -21,8 +21,8 @@ export default function Countdown({
     const secStr = `${(ms / 1000).toFixed(1)} с`;
     const variantClass =
       variant === "danger"
-        ? "px-3 py-0.5 rounded-pill bg-danger/25 border border-danger/50 text-red-200 text-xs font-bold"
-        : "px-3 py-0.5 rounded-pill bg-surface-elevated border border-edge text-white/80 text-xs font-semibold";
+        ? "px-3.5 py-1 rounded-control bg-danger/15 border border-danger/30 text-red-400 text-xs font-black"
+        : "px-3.5 py-1 rounded-control bg-surface-glass border border-edge text-white/60 text-xs font-semibold";
 
     return (
       <div

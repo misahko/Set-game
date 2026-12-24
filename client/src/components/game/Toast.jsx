@@ -1,19 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
-const FLOATING_VARIANTS = {
+const VARIANTS = {
   success: "bg-success text-white shadow-success/40",
   danger: "bg-danger text-white shadow-danger/40",
   warning: "bg-warning text-white shadow-warning/40",
   info: "bg-info text-white shadow-info/40",
   neutral: "bg-bar-solid border border-edge text-white",
-};
-
-const INLINE_VARIANTS = {
-  success: "bg-emerald-500/20 border-emerald-400/40 text-emerald-200",
-  danger: "bg-danger/25 border-danger/50 text-red-200",
-  warning: "bg-warning/20 border-warning/40 text-amber-200",
-  info: "bg-info/20 border-info/40 text-sky-200",
-  neutral: "bg-surface-elevated border-edge text-white/80",
 };
 
 export default function Toast({
@@ -26,13 +18,11 @@ export default function Toast({
   const prefersReducedMotion = useReducedMotion();
 
   const isFloating = position === "floating";
-  const variantClasses = isFloating
-    ? (FLOATING_VARIANTS[variant] ?? FLOATING_VARIANTS.neutral)
-    : (INLINE_VARIANTS[variant] ?? INLINE_VARIANTS.neutral);
+  const variantClasses = VARIANTS[variant] ?? VARIANTS.neutral;
 
   const baseClasses = isFloating
     ? "absolute -top-1 left-1/2 -translate-x-1/2 z-20 pointer-events-none font-black text-base px-6 py-2 rounded-pill shadow-xl whitespace-nowrap"
-    : "px-3 py-0.5 rounded-pill text-xs font-semibold truncate max-w-[340px] border";
+    : "font-black text-xs sm:text-sm px-4 py-1 rounded-pill shadow-lg whitespace-nowrap truncate max-w-[340px]";
 
   return (
     <AnimatePresence mode="wait">
