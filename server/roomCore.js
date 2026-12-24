@@ -2,6 +2,16 @@
 
 const crypto = require("crypto");
 const { GAME_MODULES, getGameModule } = require("../shared/games/registry.js");
+const {
+  ABUSE_DEFAULTS,
+  isPlainObject,
+  getClientIp,
+  validatePlayerName,
+  validateRoomId,
+  sanitizeGameId,
+  sanitizeReconnectToken,
+  createSlidingWindowLimiter,
+} = require("./abuseProtection");
 
 const DEFAULT_RECONNECT_TIMEOUT_MS = 60_000;
 const DEFAULT_STALE_ROOM_TTL_MS = 60 * 60 * 1000;
@@ -50,6 +60,7 @@ function getGamePlayers(room) {
 function attachRoomCore(io, options = {}) {
   const registry = options.registry ?? GAME_MODULES;
   const gameConfig = options.gameConfig ?? {};
+  const now = options.now ?? Date.now;
   const reconnectTimeoutMs =
     options.reconnectTimeoutMs ?? DEFAULT_RECONNECT_TIMEOUT_MS;
   const staleRoomTtlMs = options.staleRoomTtlMs ?? DEFAULT_STALE_ROOM_TTL_MS;
@@ -57,9 +68,48 @@ function attachRoomCore(io, options = {}) {
     options.cleanupIntervalMs ?? DEFAULT_CLEANUP_INTERVAL_MS;
   const log = options.logger ?? console.log;
 
+  const trustProxy = Boolean(options.trustProxy);
+  const maxConnectionsPerIp =
+    options.maxConnectionsPerIp ?? ABUSE_DEFAULTS.MAX_CONNECTIONS_PER_IP;
+  const maxRooms = options.maxRooms ?? ABUSE_DEFAULTS.MAX_ROOMS;
+  const maxRoomsPerIp =
+    options.maxRoomsPerIp ?? ABUSE_DEFAULTS.MAX_ROOMS_PER_IP;
+  const maxUsersPerRoom =
+    options.maxUsersPerRoom ?? ABUSE_DEFAULTS.MAX_USERS_PER_ROOM;
+  const maxPlayerNameLength =
+    options.maxPlayerNameLength ?? ABUSE_DEFAULTS.MAX_PLAYER_NAME_LENGTH;
+  const maxReconnectTokenLength =
+    options.maxReconnectTokenLength ??
+    ABUSE_DEFAULTS.MAX_RECONNECT_TOKEN_LENGTH;
+
+  const roomCreateLimiter = createSlidingWindowLimiter({
+    ...ABUSE_DEFAULTS.ROOM_CREATE_RATE_LIMIT,
+    ...options.roomCreateRateLimit,
+    now,
+  });
+  const moveLimiter = createSlidingWindowLimiter({
+    ...ABUSE_DEFAULTS.MOVE_RATE_LIMIT,
+    ...options.moveRateLimit,
+    now,
+  });
+  const lobbyLimiter = createSlidingWindowLimiter({
+    ...ABUSE_DEFAULTS.LOBBY_RATE_LIMIT,
+    ...options.lobbyRateLimit,
+    now,
+  });
+
   const rooms = new Map();
+  const connectionsByIp = new Map();
   // `${roomId}:${reconnectToken}` -> reconnect eviction timer handle
   const reconnectTimers = new Map();
+
+  function countRoomsForIp(ip) {
+    let count = 0;
+    for (const room of rooms.values()) {
+      if (room.creatorIp === ip) count++;
+    }
+    return count;
+  }
 
   function uniqueRoomId() {
     let id;
@@ -84,7 +134,7 @@ function attachRoomCore(io, options = {}) {
         ? mod.getView(
             room.gameState,
             { id: viewerUser.id, role: viewerUser.role },
-            { players: getGamePlayers(room), now: Date.now() },
+            { players: getGamePlayers(room), now: now() },
           )
         : null;
 
@@ -126,7 +176,7 @@ function attachRoomCore(io, options = {}) {
     const deadline = room.gameModule.getTimerDeadline(room.gameState);
     if (typeof deadline !== "number") return;
 
-    const delay = Math.max(0, deadline - Date.now());
+    const delay = Math.max(0, deadline - now());
     room.gameTimer = setTimeout(() => {
       handleGameTimeout(room);
     }, delay);
@@ -138,7 +188,7 @@ function attachRoomCore(io, options = {}) {
    */
   function commitGameTransition(room, nextState) {
     room.gameState = nextState;
-    room.lastActivity = Date.now();
+    room.lastActivity = now();
 
     const scores = room.gameModule.getScores(nextState);
     for (const u of room.users) {
@@ -170,7 +220,7 @@ function attachRoomCore(io, options = {}) {
   function emitPersonalizedStateUpdate(room, event = null) {
     const publicUsers = room.users.map(toPublicUser);
     const players = getGamePlayers(room);
-    const now = Date.now();
+    const currentNow = now();
 
     for (const u of room.users) {
       if (!u.online) continue;
@@ -179,7 +229,7 @@ function attachRoomCore(io, options = {}) {
       const view = room.gameModule.getView(
         room.gameState,
         { id: u.id, role: u.role },
-        { players, now },
+        { players, now: currentNow },
       );
       sock.emit("game_state_updated", {
         users: publicUsers,
@@ -194,7 +244,7 @@ function attachRoomCore(io, options = {}) {
 
     const res = room.gameModule.onTimeout(room.gameState, {
       players: getGamePlayers(room),
-      now: Date.now(),
+      now: now(),
       config: configForGame(room.gameId),
     });
 
@@ -209,7 +259,7 @@ function attachRoomCore(io, options = {}) {
 
     const res = room.gameModule.onPlayersChanged(room.gameState, {
       players: getGamePlayers(room),
-      now: Date.now(),
+      now: now(),
       config: configForGame(room.gameId),
     });
 
@@ -297,22 +347,79 @@ function attachRoomCore(io, options = {}) {
   // ── Socket.io event handlers ────────────────────────────────────────────────
 
   io.on("connection", (socket) => {
-    socket.on("create_room", ({ gameId, playerName, playerId } = {}) => {
-      const name = playerName?.trim();
-      if (!name) return socket.emit("error", { message: "Вкажи своє ім'я." });
+    const clientIp = getClientIp(socket, trustProxy);
+    const activeForIp = connectionsByIp.get(clientIp) ?? 0;
+    if (activeForIp >= maxConnectionsPerIp) {
+      socket.emit("error", {
+        message: "Забагато одночасних підключень з однієї адреси.",
+      });
+      socket.disconnect(true);
+      return;
+    }
+    connectionsByIp.set(clientIp, activeForIp + 1);
+    let connectionReleased = false;
 
-      const mod = getGameModule(gameId, registry);
-      if (!mod) {
+    socket.on("create_room", (rawPayload) => {
+      if (!lobbyLimiter.consume(socket.id)) {
         return socket.emit("error", {
-          message: `Невідома гра "${gameId ?? ""}".`,
+          message: "Забагато запитів. Зачекай кілька секунд.",
         });
       }
+
+      const payload = isPlainObject(rawPayload) ? rawPayload : {};
+      const nameCheck = validatePlayerName(
+        payload.playerName,
+        maxPlayerNameLength,
+      );
+      if (!nameCheck.ok) {
+        return socket.emit("error", { message: nameCheck.message });
+      }
+      const name = nameCheck.name;
+
+      const gameCheck = sanitizeGameId(payload.gameId);
+      const mod = gameCheck.valid
+        ? getGameModule(gameCheck.gameId, registry)
+        : null;
+      if (!mod) {
+        return socket.emit("error", {
+          message: `Невідома гра "${gameCheck.safeLabel}".`,
+        });
+      }
+
+      // Leave previous room first so a single socket cannot orphan multiple rooms
+      if (socket.data.roomId) {
+        handleLeave(socket);
+      }
+
+      if (rooms.size >= maxRooms) {
+        return socket.emit("error", {
+          message:
+            "Досягнуто ліміту активних кімнат на сервері. Спробуй пізніше.",
+        });
+      }
+
+      if (countRoomsForIp(clientIp) >= maxRoomsPerIp) {
+        return socket.emit("error", {
+          message: "Забагато активних кімнат з однієї адреси.",
+        });
+      }
+
+      if (!roomCreateLimiter.consume(clientIp)) {
+        return socket.emit("error", {
+          message: "Забагато створених кімнат поспіль. Зачекай хвилину.",
+        });
+      }
+
+      const reconnectToken = sanitizeReconnectToken(
+        payload.playerId,
+        maxReconnectTokenLength,
+      );
 
       const roomId = uniqueRoomId();
       const adminUser = {
         id: generatePublicPlayerId(),
         socketId: socket.id,
-        reconnectToken: playerId || null,
+        reconnectToken,
         name,
         role: "admin",
         score: 0,
@@ -323,12 +430,13 @@ function attachRoomCore(io, options = {}) {
         id: roomId,
         gameId: mod.id,
         gameModule: mod,
+        creatorIp: clientIp,
         status: "waiting",
         adminId: adminUser.id,
         users: [adminUser],
         gameState: null,
         gameTimer: null,
-        lastActivity: Date.now(),
+        lastActivity: now(),
       };
 
       rooms.set(roomId, room);
@@ -343,11 +451,29 @@ function attachRoomCore(io, options = {}) {
       log(`[${roomId}] (${mod.id}) created by "${name}" (${adminUser.id})`);
     });
 
-    socket.on("join_room", ({ roomId, playerName, playerId } = {}) => {
-      const name = playerName?.trim();
-      if (!name) return socket.emit("error", { message: "Вкажи своє ім'я." });
+    socket.on("join_room", (rawPayload) => {
+      if (!lobbyLimiter.consume(socket.id)) {
+        return socket.emit("error", {
+          message: "Забагато запитів. Зачекай кілька секунд.",
+        });
+      }
 
-      const rid = roomId?.trim().toUpperCase();
+      const payload = isPlainObject(rawPayload) ? rawPayload : {};
+      const nameCheck = validatePlayerName(
+        payload.playerName,
+        maxPlayerNameLength,
+      );
+      if (!nameCheck.ok) {
+        return socket.emit("error", { message: nameCheck.message });
+      }
+      const name = nameCheck.name;
+
+      const roomCheck = validateRoomId(payload.roomId);
+      if (!roomCheck.ok) {
+        return socket.emit("error", { message: roomCheck.message });
+      }
+      const rid = roomCheck.roomId;
+
       const room = rooms.get(rid);
       if (!room) {
         return socket.emit("error", {
@@ -355,17 +481,41 @@ function attachRoomCore(io, options = {}) {
         });
       }
 
-      // Reconnect by secret reconnect token (playerId)
-      const returning =
-        playerId && room.users.find((u) => u.reconnectToken === playerId);
+      // Leave a different room before joining this one, but keep membership
+      // when re-joining the same room (e.g. MainMenu -> GameRoom mount).
+      if (socket.data.roomId && socket.data.roomId !== rid) {
+        handleLeave(socket);
+      }
+
+      const reconnectToken = sanitizeReconnectToken(
+        payload.playerId,
+        maxReconnectTokenLength,
+      );
+
+      // Reconnect by secret reconnect token (playerId) or same socket
+      const returning = room.users.find(
+        (u) =>
+          u.socketId === socket.id ||
+          (reconnectToken !== null && u.reconnectToken === reconnectToken),
+      );
       if (returning) {
-        const key = reconnectKey(rid, playerId);
-        clearTimeout(reconnectTimers.get(key));
-        reconnectTimers.delete(key);
+        if (returning.reconnectToken) {
+          const key = reconnectKey(rid, returning.reconnectToken);
+          clearTimeout(reconnectTimers.get(key));
+          reconnectTimers.delete(key);
+        }
+
+        if (returning.socketId && returning.socketId !== socket.id) {
+          const prevSock = io.sockets.sockets.get(returning.socketId);
+          if (prevSock) {
+            delete prevSock.data.roomId;
+            prevSock.leave(rid);
+          }
+        }
 
         returning.socketId = socket.id;
         returning.online = true;
-        room.lastActivity = Date.now();
+        room.lastActivity = now();
 
         socket.join(rid);
         socket.data.roomId = rid;
@@ -383,6 +533,12 @@ function attachRoomCore(io, options = {}) {
         return;
       }
 
+      if (room.users.length >= maxUsersPerRoom) {
+        return socket.emit("error", {
+          message: "Кімната переповнена.",
+        });
+      }
+
       const activePlayers = room.users.filter(
         (u) => u.role !== "spectator",
       ).length;
@@ -394,7 +550,7 @@ function attachRoomCore(io, options = {}) {
       const newUser = {
         id: generatePublicPlayerId(),
         socketId: socket.id,
-        reconnectToken: playerId || null,
+        reconnectToken,
         name,
         role,
         score: 0,
@@ -402,7 +558,7 @@ function attachRoomCore(io, options = {}) {
       };
 
       room.users.push(newUser);
-      room.lastActivity = Date.now();
+      room.lastActivity = now();
       socket.join(rid);
       socket.data.roomId = rid;
 
@@ -419,6 +575,8 @@ function attachRoomCore(io, options = {}) {
     });
 
     socket.on("get_rooms", () => {
+      if (!lobbyLimiter.consume(socket.id)) return;
+
       const list = [];
       for (const room of rooms.values()) {
         if (room.status === "waiting") {
@@ -437,6 +595,8 @@ function attachRoomCore(io, options = {}) {
     });
 
     socket.on("start_game", () => {
+      if (!lobbyLimiter.consume(socket.id)) return;
+
       const room = rooms.get(socket.data.roomId);
       if (!room || room.status !== "waiting") return;
 
@@ -453,7 +613,7 @@ function attachRoomCore(io, options = {}) {
 
       const initialState = room.gameModule.init({
         players: getGamePlayers(room),
-        now: Date.now(),
+        now: now(),
         config: configForGame(room.gameId),
       });
 
@@ -464,19 +624,23 @@ function attachRoomCore(io, options = {}) {
       }
     });
 
-    socket.on("game_move", (movePayload = {}) => {
+    socket.on("game_move", (rawPayload) => {
+      // Drop flood moves silently — emitting "error" would kick GameRoom into ErrorScreen.
+      if (!moveLimiter.consume(socket.id)) return;
+      if (!isPlainObject(rawPayload)) return;
+
       const room = rooms.get(socket.data.roomId);
       if (!room || room.status !== "playing" || room.gameState === null) return;
 
       const user = room.users.find((u) => u.socketId === socket.id);
       if (!user || user.role === "spectator") return;
 
-      const now = Date.now();
+      const currentNow = now();
       const players = getGamePlayers(room);
-      const res = room.gameModule.applyMove(room.gameState, movePayload ?? {}, {
+      const res = room.gameModule.applyMove(room.gameState, rawPayload, {
         playerId: user.id,
         players,
-        now,
+        now: currentNow,
         config: configForGame(room.gameId),
       });
 
@@ -486,7 +650,7 @@ function attachRoomCore(io, options = {}) {
         const callerView = room.gameModule.getView(
           res.state,
           { id: user.id, role: user.role },
-          { players, now },
+          { players, now: currentNow },
         );
         socket.emit("game_move_rejected", {
           reason: res.reason,
@@ -511,6 +675,18 @@ function attachRoomCore(io, options = {}) {
     socket.on("leave_room", () => handleLeave(socket));
 
     socket.on("disconnect", () => {
+      if (!connectionReleased) {
+        connectionReleased = true;
+        const nextCount = (connectionsByIp.get(clientIp) ?? 1) - 1;
+        if (nextCount <= 0) {
+          connectionsByIp.delete(clientIp);
+        } else {
+          connectionsByIp.set(clientIp, nextCount);
+        }
+      }
+      moveLimiter.delete(socket.id);
+      lobbyLimiter.delete(socket.id);
+
       const roomId = socket.data.roomId;
       if (!roomId) return;
       const room = rooms.get(roomId);
@@ -523,7 +699,7 @@ function attachRoomCore(io, options = {}) {
       socket.leave(roomId);
 
       user.online = false;
-      room.lastActivity = Date.now();
+      room.lastActivity = now();
 
       reassignAdmin(room, user);
 
@@ -554,7 +730,7 @@ function attachRoomCore(io, options = {}) {
   // ── Stale-room cleanup (belt-and-suspenders) ────────────────────────────────
   // Runs periodically and removes any room with no activity within staleRoomTtlMs.
   const cleanupInterval = setInterval(() => {
-    const cutoff = Date.now() - staleRoomTtlMs;
+    const cutoff = now() - staleRoomTtlMs;
     let removed = 0;
     for (const [id, room] of rooms) {
       if (room.lastActivity < cutoff) {
@@ -571,6 +747,7 @@ function attachRoomCore(io, options = {}) {
         removed++;
       }
     }
+    roomCreateLimiter.prune();
     if (removed > 0) {
       log(
         `[cleanup] removed ${removed} stale room(s), ${rooms.size} remaining`,
@@ -589,9 +766,13 @@ function attachRoomCore(io, options = {}) {
     }
     reconnectTimers.clear();
     rooms.clear();
+    connectionsByIp.clear();
+    roomCreateLimiter.clear();
+    moveLimiter.clear();
+    lobbyLimiter.clear();
   }
 
-  return { rooms, close };
+  return { rooms, connectionsByIp, close };
 }
 
 module.exports = { attachRoomCore };
