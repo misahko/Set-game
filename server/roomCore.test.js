@@ -483,3 +483,375 @@ describe("Room Core with tiny dummy game (no SET registered)", () => {
     );
   });
 });
+
+describe("Room Core abuse protection", () => {
+  let activeServers;
+
+  beforeEach(() => {
+    activeServers = [];
+  });
+
+  afterEach(async () => {
+    for (const ctx of activeServers) {
+      for (const c of ctx.clients) c.disconnect();
+      ctx.core.close();
+      await new Promise((resolve) => ctx.io.close(resolve));
+    }
+  });
+
+  async function startCore(options = {}) {
+    const clients = [];
+    const httpServer = http.createServer();
+    const io = new Server(httpServer);
+    const core = attachRoomCore(io, {
+      registry: { [tinyDuelGame.id]: tinyDuelGame },
+      reconnectTimeoutMs: 200,
+      cleanupIntervalMs: 60_000,
+      logger: () => {},
+      ...options,
+    });
+    await new Promise((resolve) => httpServer.listen(0, resolve));
+    const { port } = httpServer.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const ctx = {
+      httpServer,
+      io,
+      core,
+      baseUrl,
+      clients,
+      async connect(connectOpts = {}) {
+        const s = Client(baseUrl, {
+          transports: ["websocket"],
+          reconnection: false,
+          ...connectOpts,
+        });
+        clients.push(s);
+        await waitEvent(s, "connect");
+        return s;
+      },
+    };
+    activeServers.push(ctx);
+    return ctx;
+  }
+
+  it("validates malformed payloads, playerName length/chars, oversized playerId, and preserves MainMenu -> GameRoom rejoin", async () => {
+    const { core, connect } = await startCore();
+    const c = await connect();
+
+    // Null / primitive / array payloads must never crash the server
+    for (const bad of [null, 123, "bad", []]) {
+      const errP = waitEvent(c, "error");
+      c.emit("create_room", bad);
+      await errP;
+
+      const errJP = waitEvent(c, "error");
+      c.emit("join_room", bad);
+      await errJP;
+
+      c.emit("game_move", bad);
+    }
+
+    // Invalid player names: non-string, control chars, >20 chars
+    for (const badName of [12345, "   ", "Bad\nName", "А".repeat(21)]) {
+      const errP = waitEvent(c, "error");
+      c.emit("create_room", {
+        gameId: "tiny-duel",
+        playerName: badName,
+        playerId: "tok-1",
+      });
+      await errP;
+    }
+    assert.equal(core.rooms.size, 0);
+
+    // Exact 20-char name succeeds; oversized playerId is safely ignored (stored as null)
+    const crP = waitEvent(c, "room_joined");
+    c.emit("create_room", {
+      gameId: "tiny-duel",
+      playerName: "А".repeat(20),
+      playerId: "z".repeat(500),
+    });
+    const { room } = await crP;
+    assert.equal(core.rooms.size, 1);
+    const createdRoom = core.rooms.get(room.id);
+    assert.equal(createdRoom.users[0].reconnectToken, null);
+
+    // Same socket immediately calling join_room for the same room (MainMenu -> GameRoom mount)
+    // must NOT evict or duplicate the user even when reconnectToken is null.
+    const rejoinP = waitEvent(c, "room_joined");
+    c.emit("join_room", {
+      roomId: room.id,
+      playerName: "А".repeat(20),
+      playerId: "z".repeat(500),
+    });
+    const rejoined = await rejoinP;
+    assert.equal(rejoined.room.id, room.id);
+    assert.equal(createdRoom.users.length, 1);
+  });
+
+  it("enforces maxConnectionsPerIp, blocks X-Forwarded-For spoofing when trustProxy=false, and cleans up on disconnect", async () => {
+    const { core, baseUrl, clients, connect } = await startCore({
+      maxConnectionsPerIp: 2,
+      trustProxy: false,
+    });
+
+    const c1 = await connect();
+    const c2 = await connect();
+    assert.equal(core.connectionsByIp.get("127.0.0.1"), 2);
+
+    // 3rd connection even with spoofed X-Forwarded-For must receive error & be disconnected
+    const c3 = Client(baseUrl, {
+      transports: ["websocket"],
+      reconnection: false,
+      extraHeaders: { "x-forwarded-for": "203.0.113.99" },
+    });
+    clients.push(c3);
+    const errP = waitEvent(c3, "error");
+    const discP = waitEvent(c3, "disconnect");
+    const [err, reason] = await Promise.all([errP, discP]);
+    assert.ok(err.message.includes("підключень"));
+    assert.equal(reason, "io server disconnect");
+    assert.equal(core.connectionsByIp.get("127.0.0.1"), 2);
+
+    // Free one slot -> new connection succeeds
+    c1.disconnect();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(core.connectionsByIp.get("127.0.0.1"), 1);
+
+    const c4 = await connect();
+    assert.equal(core.connectionsByIp.get("127.0.0.1"), 2);
+
+    c2.disconnect();
+    c4.disconnect();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(core.connectionsByIp.size, 0);
+
+    // With trustProxy=true, distinct X-Forwarded-For IPs get independent quotas
+    const proxied = await startCore({
+      maxConnectionsPerIp: 1,
+      trustProxy: true,
+    });
+    const p1 = await proxied.connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.1, 10.0.0.1" },
+    });
+    const p2 = await proxied.connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.2" },
+    });
+    assert.equal(proxied.core.connectionsByIp.get("198.51.100.1"), 1);
+    assert.equal(proxied.core.connectionsByIp.get("198.51.100.2"), 1);
+
+    const p1Dup = Client(proxied.baseUrl, {
+      transports: ["websocket"],
+      reconnection: false,
+      extraHeaders: { "x-forwarded-for": "198.51.100.1" },
+    });
+    proxied.clients.push(p1Dup);
+    const dupErrP = waitEvent(p1Dup, "error");
+    const dupDiscP = waitEvent(p1Dup, "disconnect");
+    await Promise.all([dupErrP, dupDiscP]);
+    assert.ok(p1.connected && p2.connected);
+  });
+
+  it("prevents single-socket orphan rooms and enforces maxRoomsPerIp, roomCreateRateLimit, and global maxRooms", async () => {
+    let clock = 1_000_000;
+    const { core, connect } = await startCore({
+      trustProxy: true,
+      now: () => clock,
+      maxRooms: 3,
+      maxRoomsPerIp: 2,
+      roomCreateRateLimit: { max: 3, windowMs: 60_000 },
+    });
+
+    const ip1a = await connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.10" },
+    });
+    const ip1b = await connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.10" },
+    });
+    const ip1c = await connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.10" },
+    });
+    const ip2 = await connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.20" },
+    });
+    const ip3 = await connect({
+      extraHeaders: { "x-forwarded-for": "198.51.100.30" },
+    });
+
+    // Same socket creating twice must clean up first empty room (no orphan leak)
+    const r1P = waitEvent(ip1a, "room_joined");
+    ip1a.emit("create_room", { gameId: "tiny-duel", playerName: "A1" });
+    const { room: r1 } = await r1P;
+
+    const r2P = waitEvent(ip1a, "room_joined");
+    ip1a.emit("create_room", { gameId: "tiny-duel", playerName: "A1" });
+    const { room: r2 } = await r2P;
+
+    assert.notEqual(r1.id, r2.id);
+    assert.equal(core.rooms.has(r1.id), false);
+    assert.equal(core.rooms.size, 1);
+
+    // 2nd active room from IP1 succeeds (3rd creation in window)
+    const r3P = waitEvent(ip1b, "room_joined");
+    ip1b.emit("create_room", { gameId: "tiny-duel", playerName: "A2" });
+    await r3P;
+    assert.equal(core.rooms.size, 2);
+
+    // 3rd active room from IP1 hits maxRoomsPerIp (2)
+    const perIpErrP = waitEvent(ip1c, "error");
+    ip1c.emit("create_room", { gameId: "tiny-duel", playerName: "A3" });
+    const perIpErr = await perIpErrP;
+    assert.ok(perIpErr.message.includes("активних кімнат"));
+
+    // IP2 creates room #3 (reaches global maxRooms = 3)
+    const r4P = waitEvent(ip2, "room_joined");
+    ip2.emit("create_room", { gameId: "tiny-duel", playerName: "B1" });
+    await r4P;
+    assert.equal(core.rooms.size, 3);
+
+    // IP3 hits global maxRooms
+    const globalErrP = waitEvent(ip3, "error");
+    ip3.emit("create_room", { gameId: "tiny-duel", playerName: "C1" });
+    const globalErr = await globalErrP;
+    assert.ok(globalErr.message.includes("ліміту активних кімнат"));
+
+    // IP1 vacates both rooms (activeRoomsForIp = 0), but already used 3/3 creations in 60s window
+    ip1a.emit("leave_room");
+    ip1b.emit("leave_room");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(core.rooms.size, 1);
+
+    const rateErrP = waitEvent(ip1c, "error");
+    ip1c.emit("create_room", { gameId: "tiny-duel", playerName: "A3" });
+    const rateErr = await rateErrP;
+    assert.ok(rateErr.message.includes("поспіль"));
+
+    // Advance virtual clock past 60s window -> IP1 can create again
+    clock += 60_001;
+    const afterWindowP = waitEvent(ip1c, "room_joined");
+    ip1c.emit("create_room", { gameId: "tiny-duel", playerName: "A3" });
+    await afterWindowP;
+    assert.equal(core.rooms.size, 2);
+  });
+
+  it("enforces maxUsersPerRoom while still allowing disconnected players to reconnect", async () => {
+    const { connect } = await startCore({ maxUsersPerRoom: 3 });
+
+    const a = await connect();
+    const b = await connect();
+    const spec1 = await connect();
+    const spec2 = await connect();
+
+    const crP = waitEvent(a, "room_joined");
+    a.emit("create_room", {
+      gameId: "tiny-duel",
+      playerName: "Alice",
+      playerId: "cap-a",
+    });
+    const { room } = await crP;
+
+    const jbP = waitEvent(b, "room_joined");
+    b.emit("join_room", {
+      roomId: room.id,
+      playerName: "Bob",
+      playerId: "cap-b",
+    });
+    await jbP;
+
+    const stP = waitEvent(a, "game_started");
+    a.emit("start_game");
+    await stP;
+
+    // 3rd user (spectator) fits
+    const s1P = waitEvent(spec1, "room_joined");
+    spec1.emit("join_room", {
+      roomId: room.id,
+      playerName: "Spec1",
+      playerId: "cap-s1",
+    });
+    await s1P;
+
+    // 4th user is rejected because room.users.length === maxUsersPerRoom (3)
+    const fullErrP = waitEvent(spec2, "error");
+    spec2.emit("join_room", {
+      roomId: room.id,
+      playerName: "Spec2",
+      playerId: "cap-s2",
+    });
+    const fullErr = await fullErrP;
+    assert.ok(fullErr.message.includes("переповнена"));
+
+    // Bob disconnects temporarily (still holds slot, room.users.length === 3) and reconnects
+    const updP = waitEvent(a, "room_updated");
+    b.disconnect();
+    await updP;
+
+    const bRe = await connect();
+    const reJoinP = waitEvent(bRe, "room_joined");
+    bRe.emit("join_room", {
+      roomId: room.id,
+      playerName: "Bob",
+      playerId: "cap-b",
+    });
+    const rejoined = await reJoinP;
+    assert.equal(rejoined.role, "player");
+    assert.equal(rejoined.room.status, "playing");
+  });
+
+  it("rate-limits game_move floods silently without emitting error and resumes after window", async () => {
+    let clock = 500_000;
+    const { connect } = await startCore({
+      now: () => clock,
+      moveRateLimit: { max: 3, windowMs: 1_000 },
+    });
+
+    const a = await connect();
+    const b = await connect();
+
+    let errorEvents = 0;
+    a.on("error", () => {
+      errorEvents++;
+    });
+
+    const crP = waitEvent(a, "room_joined");
+    a.emit("create_room", {
+      gameId: "tiny-duel",
+      playerName: "Alice",
+      playerId: "rl-a",
+    });
+    const { room } = await crP;
+
+    const jbP = waitEvent(b, "room_joined");
+    b.emit("join_room", {
+      roomId: room.id,
+      playerName: "Bob",
+      playerId: "rl-b",
+    });
+    await jbP;
+
+    const stP = waitEvent(a, "game_started");
+    a.emit("start_game");
+    await stP;
+
+    // Send 15 stale-round moves in a burst: only first 3 should be processed, 0 errors emitted
+    let rejectedCount = 0;
+    a.on("game_move_rejected", (p) => {
+      if (p.reason === "stale_round") rejectedCount++;
+    });
+
+    for (let i = 0; i < 15; i++) {
+      a.emit("game_move", { round: 99, guess: 42 });
+    }
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(rejectedCount, 3);
+    assert.equal(errorEvents, 0);
+
+    // Advance virtual clock past 1s window -> next valid move is accepted immediately
+    clock += 1_001;
+    const winP = waitEvent(a, "game_state_updated");
+    a.emit("game_move", { round: 1, guess: 42 });
+    const win = await winP;
+    assert.equal(win.event.type, "round_won");
+    assert.equal(errorEvents, 0);
+  });
+});

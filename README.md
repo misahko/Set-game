@@ -33,8 +33,10 @@ set-game/
 │   ├── eslint.config.js
 │   └── package.json
 ├── server/                         # Node.js + Express + Socket.io backend (CommonJS)
-│   ├── roomCore.js                 # Game-agnostic room core (codes, roles, reconnect, timers, socket routing)
-│   ├── roomCore.test.js            # Room Core integration tests (dummy game without SET + minPlayers cases)
+│   ├── abuseProtection.js          # IP resolution, payload validators & sliding-window rate limiters
+│   ├── abuseProtection.test.js     # Unit tests for abuse-protection helpers
+│   ├── roomCore.js                 # Game-agnostic room core (codes, roles, reconnect, timers, socket routing, limits)
+│   ├── roomCore.test.js            # Room Core integration tests (dummy game, minPlayers & abuse protection)
 │   ├── server.js                   # Express HTTP + Socket.io entry point
 │   ├── .env.example
 │   └── package.json
@@ -60,6 +62,10 @@ set-game/
   - Pure functions with injected `now`: `init`, `applyMove`, `getView`, `getTimerDeadline`, `onTimeout`, `onPlayersChanged`, `isOver`, `getScores`, `getResults`, plus metadata (`id`, `name`, `description`, `minPlayers`, `maxPlayers`, `howToPlay`).
   - Move payloads are opaque to Room Core: modules that need round-checked simultaneous moves (e.g. Dobble) include and validate `move.round` inside `applyMove`; SET inspects only `move.cardIds`.
   - Broadcast `event` objects in `game_state_updated` are shared with everyone in the room and must never include private data.
+- **Abuse Protection (`server/abuseProtection.js` + `server/roomCore.js` + `server/server.js`)**:
+  - Caps concurrent Socket.io connections per IP (`12`), active rooms globally (`500`) and per IP (`3`), room creation churn per IP (`5 / min`), and total users/spectators per room (`16`).
+  - Validates incoming payloads strictly on the server (rejects non-string/control-char/`> 20`-char names, validates room/game IDs, caps reconnect tokens at `128` chars, guards against `null`/non-object payloads, and lowers Socket.io `maxHttpBufferSize` to `16 KB`).
+  - Applies per-socket sliding-window rate limits to `game_move` (`8 / s`, silently dropping floods so gameplay UI is never interrupted) and lobby events (`20 / 5 s`), and ignores `X-Forwarded-For` headers unless `TRUST_PROXY=true` is explicitly configured.
 
 ## Design Tokens, Shared Game Shell & Menu Navigation
 
@@ -234,8 +240,20 @@ NODE_ENV=production PORT=3001 node server/server.js
 | `NODE_ENV` | *(unset = development)* | Set to `production` to serve static files |
 | `CLIENT_URL` | `http://localhost:5173` | Allowed CORS origin in dev mode only |
 | `ROUND_TIMEOUT_MS` | `180000` (3 min) | Optional override for SET round inactivity timer |
+| `TRUST_PROXY` | `false` | Set to `true` **only** behind a trusted reverse proxy (e.g. nginx) so per-IP limits read `X-Forwarded-For` |
+| `MAX_WS_BUFFER_BYTES` | `16384` (16 KB) | Maximum Socket.io message payload size |
+| `MAX_CONNECTIONS_PER_IP` | `12` | Max concurrent WebSocket connections per client IP |
+| `MAX_ROOMS` | `500` | Max concurrent active rooms in memory across the server |
+| `MAX_ROOMS_PER_IP` | `3` | Max concurrent active rooms created by a single IP |
+| `MAX_USERS_PER_ROOM` | `16` | Max total users (players + spectators) per room |
+| `MAX_PLAYER_NAME_LENGTH` | `20` | Max allowed `playerName` length on the server |
+| `ROOM_CREATE_LIMIT_MAX` / `ROOM_CREATE_LIMIT_WINDOW_MS` | `5` / `60000` | Max rooms created per IP within the sliding window |
+| `MOVE_RATE_LIMIT_MAX` / `MOVE_RATE_LIMIT_WINDOW_MS` | `8` / `1000` | Max `game_move` events per socket within the sliding window |
+| `LOBBY_RATE_LIMIT_MAX` / `LOBBY_RATE_LIMIT_WINDOW_MS` | `20` / `5000` | Max lobby events (`create_room`, `join_room`, `get_rooms`, `start_game`) per socket within the window |
 
 ### Reverse Proxy (nginx example)
+
+When deploying behind nginx, pass `X-Forwarded-For` and start the server with `TRUST_PROXY=true` so per-IP connection and room limits apply per visitor instead of sharing `127.0.0.1`:
 
 ```nginx
 location / {
@@ -244,6 +262,7 @@ location / {
     proxy_set_header   Upgrade $http_upgrade;
     proxy_set_header   Connection "upgrade";
     proxy_set_header   Host $host;
+    proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 ```
 
