@@ -6,6 +6,7 @@ import { useDobbleGame } from "./useDobbleGame";
 preloadDobbleIcons();
 
 export default function DobbleGameScreen({
+  gameName = "Dobble",
   roomId,
   players,
   myRole,
@@ -29,13 +30,13 @@ export default function DobbleGameScreen({
 
   if (!iconsReady || !centerCard) {
     return (
-      <div className="h-[100dvh] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
+      <div className="h-[100dvh] bg-app-gradient flex items-center justify-center">
         <div className="text-center">
           <div className="flex justify-center gap-1.5 mb-3">
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce"
+                className="w-2 h-2 rounded-pill bg-brand-soft animate-bounce"
                 style={{ animationDelay: `${i * 150}ms` }}
               />
             ))}
@@ -48,6 +49,7 @@ export default function DobbleGameScreen({
 
   return (
     <DobbleGameView
+      gameName={gameName}
       roomId={roomId}
       players={players}
       myRole={myRole}
